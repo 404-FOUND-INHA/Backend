@@ -58,6 +58,8 @@ EC2 + Docker Compose 배포 절차는 [docs/DEPLOY.md](docs/DEPLOY.md) 를 본�
 | GET | `/api/scan-sessions/{id}/evaluations` | 로그인 (종합 평가 목록·현황, 판정·점수 필터, 점수 높은 순) |
 | GET | `/api/scan-sessions/{id}/disposal-candidates` | 로그인 (폐기 검토 후보 목록, 서가 위치 포함) |
 | GET | `/api/scan-sessions/{id}/disposal-candidates/by-shelf` | 로그인 (서가별 폐기 검토 후보, 3D 시각화용, `shelfId` 선택) |
+| PUT | `/api/evaluations/{evaluationId}/disposal-decision` | 사서 (폐기 검토 후보 조치: `DISPOSE`·`KEEP`·`HOLD`, 메모) |
+| GET | `/api/disposal-decisions` | 로그인 (폐기 조치 목록, `decision`·`zone` 필터, 최근 조치 순) |
 | GET | `/api/scan-sessions/{id}/books/{bookId}/evaluation` | 로그인 (도서 평가 상세: 종합 결과·선정 근거·평가축별 JEV/Backend 결과) |
 
 ## 프로젝트 구조
