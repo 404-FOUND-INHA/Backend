@@ -78,7 +78,7 @@ public class EvaluationSettingsService {
     }
 
     /** 모든 평가축이 정확히 한 번씩 있고 합이 1.0 인지 확인하고 평가축 순서대로 정리한다. */
-    private Map<CriterionType, BigDecimal> validateWeights(List<CriterionWeight> items) {
+    Map<CriterionType, BigDecimal> validateWeights(List<CriterionWeight> items) {
         Map<CriterionType, BigDecimal> weights = new EnumMap<>(CriterionType.class);
         for (CriterionWeight item : items) {
             if (weights.put(item.criterion(), item.weight().setScale(4)) != null) {

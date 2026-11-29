@@ -21,4 +21,7 @@ public interface BookEvaluationRepository extends JpaRepository<BookEvaluation, 
     /** 이 회차에서 주어진 도서들의 해당 종류 평가(JEV 는 도서당 1건, Backend 종합도 도서당 1건). */
     List<BookEvaluation> findByScanSessionIdAndEvaluationTypeAndBookIdIn(Long sessionId, EvaluationType type,
                                                                          Collection<Long> bookIds);
+
+    /** 이 회차의 해당 종류 평가 전체. */
+    List<BookEvaluation> findByScanSessionIdAndEvaluationType(Long sessionId, EvaluationType type);
 }

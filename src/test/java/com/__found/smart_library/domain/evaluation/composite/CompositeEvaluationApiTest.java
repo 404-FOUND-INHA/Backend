@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
@@ -198,6 +199,68 @@ class CompositeEvaluationApiTest {
                 + "and scan_session_id = ?", sessionId)).isEqualTo(1);
     }
 
+    // ---- 실행 이력과 최근 실행 회차 ----
+
+    @Test
+    @DisplayName("결과가 같아 평가 행이 바뀌지 않아도 실행 이력이 남고, 미리보기는 그 회차를 가장 최근 회차로 쓴다")
+    void rerunUnchanged_isLatestSessionForPreview() throws Exception {
+        Long bookId = confirmedBook("최근A");
+        jev(sessionId, bookId, "100", "50");
+        Long other = session("COMPLETED");
+        Long otherBook = book("최근B");
+        observation(other, 1, otherBook, "NORMAL");
+        jev(other, otherBook, "100", "50");
+        em.flush();
+
+        evaluate(sessionId, librarian()).andExpect(status().isOk());
+        evaluate(other, librarian()).andExpect(status().isOk());
+        em.flush();
+        Object evaluatedAt = backend(bookId).get("evaluated_at");
+
+        // 다시 실행: 결과가 같아 평가 행은 그대로다
+        JsonNode rerun = data(evaluate(sessionId, librarian()).andExpect(status().isOk()));
+        em.flush();
+        assertThat(rerun.get("unchanged").asInt()).isEqualTo(1);
+        assertThat(backend(bookId).get("evaluated_at")).isEqualTo(evaluatedAt);
+
+        assertThat(count("select count(*) from composite_evaluation_run where scan_session_id = ?", sessionId))
+                .isEqualTo(2);
+        assertThat(count("select count(*) from composite_evaluation_run where scan_session_id = ? "
+                + "and executed_by = ? and total_books = 1 and profile_version = ?", other, userId, profileVersion))
+                .isEqualTo(1);
+        assertThat(previewSessionId()).isEqualTo(sessionId);
+    }
+
+    @Test
+    @DisplayName("평가 대상이 0권이어도 실행 이력이 남고, 미리보기는 그 회차를 가장 최근 회차로 쓴다")
+    void emptyRun_isLatestSessionForPreview() throws Exception {
+        Long bookId = confirmedBook("이전");
+        jev(sessionId, bookId, "100", "50");
+        em.flush();
+        evaluate(sessionId, librarian()).andExpect(status().isOk());
+
+        Long empty = session("COMPLETED");
+        JsonNode none = data(evaluate(empty, librarian()).andExpect(status().isOk()));
+        em.flush();
+        assertThat(none.get("total").asInt()).isZero();
+        assertThat(count("select count(*) from composite_evaluation_run where scan_session_id = ? "
+                + "and total_books = 0", empty)).isEqualTo(1);
+
+        JsonNode preview = previewData();
+        assertThat(preview.get("sessionId").asLong()).isEqualTo(empty);
+        assertThat(preview.get("evaluatedBooks").asInt()).isZero();
+    }
+
+    @Test
+    @DisplayName("실행하지 못한 요청(미확정 회차, 권한 없음)은 실행 이력을 남기지 않는다")
+    void rejectedRun_leavesNoHistory() throws Exception {
+        Long inProgress = session("IN_PROGRESS");
+        assertError(evaluate(inProgress, librarian()), 409, "EVAL_005");
+        assertError(evaluate(sessionId, auth("ROLE_STUDENT_WORKER")), 403, "COMMON_005");
+        assertThat(count("select count(*) from composite_evaluation_run where scan_session_id in (?, ?)",
+                inProgress, sessionId)).isZero();
+    }
+
     @Test
     @DisplayName("JEV 결과가 뒤늦게 들어오면 평가 불가였던 도서가 판정되고, 축별 결과는 중복 없이 교체되며 변경이 감사 로그에 남는다")
     void jevArrivesLater() throws Exception {
@@ -336,6 +399,23 @@ class CompositeEvaluationApiTest {
 
     private RequestPostProcessor auth(String role) {
         return jwt().jwt(j -> j.subject(String.valueOf(userId))).authorities(new SimpleGrantedAuthority(role));
+    }
+
+    /** 회차를 생략한 미리보기 응답(지금 활성 기준과 같은 기준으로 요청한다). */
+    private JsonNode previewData() throws Exception {
+        String body = """
+                {"disposalThreshold": 50, "weights": [
+                  {"criterion": "DEMAND", "weight": 0.2}, {"criterion": "RARITY", "weight": 0.2},
+                  {"criterion": "DUPLICATION", "weight": 0.2}, {"criterion": "CONTENT_VALIDITY", "weight": 0.2},
+                  {"criterion": "PHYSICAL_CONDITION", "weight": 0.2}]}
+                """;
+        return data(mockMvc.perform(post("/api/evaluation/settings/preview").with(librarian())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()));
+    }
+
+    private Long previewSessionId() throws Exception {
+        return previewData().get("sessionId").asLong();
     }
 
     private JsonNode data(ResultActions result) throws Exception {
