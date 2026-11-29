@@ -75,16 +75,25 @@ class EvaluationPreviewApiTest extends EvaluationQueryTestSupport {
     }
 
     @Test
-    @DisplayName("회차를 생략하면 종합 평가를 가장 최근에 실행한 회차로 계산한다")
+    @DisplayName("회차를 생략하면 종합 평가를 가장 최근에 실행한 회차로 계산한다(평가 행의 시각이 아니라 실행 이력 기준)")
     void preview_latestSession() throws Exception {
         Long older = session();
         evaluatedIn(older, "D", new String[] {"10", "10", "10"}, new String[] {"10", "10"});
+        // 평가 행은 older 가 더 최근이어도, 실행 이력은 sessionId 가 더 최근이다(결과가 같아 행이 바뀌지 않은 재실행).
         jdbc.update("update book_evaluation set evaluated_at = timestamp '2999-01-01 00:00:00' "
-                + "where scan_session_id = ?", sessionId);
+                + "where scan_session_id = ?", older);
+        run(older, "2998-01-01 00:00:00");
+        run(sessionId, "2998-06-01 00:00:00");
         preview(body("50", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), null), auth("ROLE_LIBRARIAN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.sessionId").value(sessionId))
                 .andExpect(jsonPath("$.data.evaluatedBooks").value(3));
+
+        // 실행 시각이 같으면 나중에 기록한 실행이다.
+        run(older, "2998-06-01 00:00:00");
+        preview(body("50", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), null), auth("ROLE_LIBRARIAN"))
+                .andExpect(jsonPath("$.data.sessionId").value(older))
+                .andExpect(jsonPath("$.data.evaluatedBooks").value(1));
     }
 
     @Test
@@ -102,6 +111,11 @@ class EvaluationPreviewApiTest extends EvaluationQueryTestSupport {
         mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
                         .content(body("50", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), sessionId)))
                 .andExpect(status().isUnauthorized());
+    }
+
+    private void run(Long session, String executedAt) {
+        jdbc.update("insert into composite_evaluation_run (scan_session_id, profile_version, total_books, "
+                + "executed_by, executed_at) values (?, 'default', 0, ?, ?::timestamp)", session, userId, executedAt);
     }
 
     private void evaluated(String suffix, String[] backendScores, String[] jevScores) {

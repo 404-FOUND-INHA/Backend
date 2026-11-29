@@ -8,12 +8,14 @@ import com.__found.smart_library.domain.evaluation.dto.CriterionWeight;
 import com.__found.smart_library.domain.evaluation.dto.EvaluationSettingsResponse;
 import com.__found.smart_library.domain.evaluation.entity.BookEvaluation;
 import com.__found.smart_library.domain.evaluation.entity.CandidateStatus;
+import com.__found.smart_library.domain.evaluation.entity.CompositeEvaluationRun;
 import com.__found.smart_library.domain.evaluation.entity.CriterionType;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationCriterionResult;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
 import com.__found.smart_library.domain.evaluation.metric.BackendMetricService;
 import com.__found.smart_library.domain.evaluation.metric.CriterionScore;
 import com.__found.smart_library.domain.evaluation.repository.BookEvaluationRepository;
+import com.__found.smart_library.domain.evaluation.repository.CompositeEvaluationRunRepository;
 import com.__found.smart_library.domain.evaluation.repository.EvaluationCriterionResultRepository;
 import com.__found.smart_library.domain.evaluation.service.EvaluationSettingsService;
 import com.__found.smart_library.domain.evaluation.service.SessionBookResolver;
@@ -48,6 +50,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 들어온 경우). 결과가 이전과 같으면 아무것도 바꾸지 않고, 바뀌면 이전·이후 값이 감사 로그에 남는다. 계산에 쓴 평가 설정 버전은
  * 평가의 model_version 에 기록한다. 같은 회차의 실행은 Advisory Lock 으로 직렬화한다.
  *
+ * <p>결과와 상관없이 실행할 때마다 실행 이력(composite_evaluation_run)을 1건 남긴다.
+ *
  * <p>시스템은 후보를 제안만 하며 최종 결정은 사서가 한다.
  */
 @Service
@@ -64,6 +68,7 @@ public class CompositeEvaluationService {
     private final EvaluationSettingsService settingsService;
     private final BackendMetricService metricService;
     private final BookEvaluationRepository evaluationRepository;
+    private final CompositeEvaluationRunRepository runRepository;
     private final EvaluationCriterionResultRepository criterionResultRepository;
     private final AuditLogRepository auditLogRepository;
     private final PostgresAdvisoryLock advisoryLock;
@@ -88,6 +93,9 @@ public class CompositeEvaluationService {
         }
 
         Set<Long> bookIds = sessionBookResolver.findConfirmedBookIds(sessionId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        // 결과가 바뀌지 않거나 평가 대상이 없어도 실행 자체는 남긴다(최근 실행 회차를 이 이력으로 정한다).
+        runRepository.save(CompositeEvaluationRun.of(sessionId, profileVersion, bookIds.size(), actorId, now));
         if (bookIds.isEmpty()) {
             return new CompositeEvaluationResponse(0, 0, 0, 0, 0, 0, 0, profileVersion,
                     settings.disposalThreshold(), List.of());
@@ -99,7 +107,6 @@ public class CompositeEvaluationService {
                 .findByScanSessionIdAndEvaluationTypeAndBookIdIn(sessionId, EvaluationType.BACKEND, bookIds).stream()
                 .collect(Collectors.toMap(BookEvaluation::getBookId, Function.identity()));
 
-        LocalDateTime now = LocalDateTime.now(clock);
         Tally tally = new Tally();
         List<BookEvaluation> toReplaceRows = new ArrayList<>();
         Map<BookEvaluation, List<EvaluationCriterionResult>> newRows = new LinkedHashMap<>();

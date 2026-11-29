@@ -12,6 +12,7 @@ import com.__found.smart_library.domain.evaluation.entity.CriterionType;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationCriterionResult;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
 import com.__found.smart_library.domain.evaluation.repository.BookEvaluationRepository;
+import com.__found.smart_library.domain.evaluation.repository.CompositeEvaluationRunRepository;
 import com.__found.smart_library.domain.evaluation.repository.EvaluationCriterionResultRepository;
 import com.__found.smart_library.domain.scan.entity.ScanSession;
 import com.__found.smart_library.domain.scan.repository.ScanSessionRepository;
@@ -47,6 +48,7 @@ public class EvaluationPreviewService {
 
     private final EvaluationSettingsService settingsService;
     private final BookEvaluationRepository evaluationRepository;
+    private final CompositeEvaluationRunRepository runRepository;
     private final EvaluationCriterionResultRepository criterionResultRepository;
     private final ScanSessionRepository scanSessionRepository;
     private final CompositeScoreCalculator calculator;
@@ -55,7 +57,7 @@ public class EvaluationPreviewService {
         Map<CriterionType, BigDecimal> requestedWeights = settingsService.validateWeights(request.weights());
 
         Long sessionId = request.sessionId() != null ? request.sessionId()
-                : evaluationRepository.findLatestEvaluatedSessionId(EvaluationType.BACKEND).orElse(null);
+                : runRepository.findLatestSessionId().orElse(null);
         if (sessionId == null) {
             return new EvaluationPreviewResponse(null, null, null, 0, Counts.EMPTY, Counts.EMPTY);
         }

@@ -96,6 +96,7 @@ class CompositeEvaluationConcurrencyTest {
         jdbc.update("delete from evaluation_criterion_result where evaluation_id in "
                 + "(select evaluation_id from book_evaluation where scan_session_id = ?)", sessionId);
         jdbc.update("delete from book_evaluation where scan_session_id = ?", sessionId);
+        jdbc.update("delete from composite_evaluation_run where scan_session_id = ?", sessionId);
         jdbc.update("delete from book_observation where scan_session_id = ?", sessionId);
         jdbc.update("delete from scan_session where scan_session_id = ?", sessionId);
         jdbc.update("delete from book where registration_no like ?", prefix + "%");
