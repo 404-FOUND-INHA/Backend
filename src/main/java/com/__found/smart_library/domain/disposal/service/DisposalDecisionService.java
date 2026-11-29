@@ -8,13 +8,16 @@ import com.__found.smart_library.domain.disposal.entity.DisposalAction;
 import com.__found.smart_library.domain.disposal.entity.DisposalDecision;
 import com.__found.smart_library.domain.disposal.repository.DisposalDecisionQueryRepository;
 import com.__found.smart_library.domain.disposal.repository.DisposalDecisionRepository;
+import com.__found.smart_library.domain.evaluation.composite.CompositeEvaluationService;
 import com.__found.smart_library.domain.evaluation.entity.BookEvaluation;
 import com.__found.smart_library.domain.evaluation.entity.CandidateStatus;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
 import com.__found.smart_library.domain.evaluation.repository.BookEvaluationRepository;
 import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.global.exception.ErrorCode;
+import com.__found.smart_library.global.lock.PostgresAdvisoryLock;
 import com.__found.smart_library.global.response.PageResponse;
+import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -40,6 +43,8 @@ public class DisposalDecisionService {
     private final DisposalDecisionQueryRepository queryRepository;
     private final BookEvaluationRepository evaluationRepository;
     private final AuditLogRepository auditLogRepository;
+    private final PostgresAdvisoryLock advisoryLock;
+    private final EntityManager entityManager;
     private final Clock clock;
 
     /** 조치 목록. 생략한 조건은 전체, zone 은 회차의 자료실(공백이면 전체). 최근 조치 순이다. */
@@ -59,12 +64,21 @@ public class DisposalDecisionService {
     /**
      * 조치를 저장한다. 처음이면 만들고, 있으면 바꾼다(같은 조치·메모면 그대로). 폐기 검토 후보(Backend 종합 평가의
      * DISPOSAL_REVIEW)에만 저장할 수 있다. 동시에 처음 저장하면 한 요청만 성공하고 나머지는 409 이다.
+     *
+     * <p>같은 회차의 종합 평가 재실행과는 종합 평가와 같은 회차 Advisory Lock 으로 직렬화한다. 락을 잡은 뒤 평가를
+     * 다시 읽으므로, 종합 평가가 먼저 후보에서 빼고 커밋했다면 409(DISPOSAL_001)이고 조치·이력을 남기지 않는다.
      */
     @Transactional
     public DisposalDecisionResponse decide(Long evaluationId, DisposalDecisionRequest request, Long userId) {
         BookEvaluation evaluation = evaluationRepository.findById(evaluationId)
                 .filter(e -> e.getEvaluationType() == EvaluationType.BACKEND)
                 .orElseThrow(() -> new BusinessException(ErrorCode.EVALUATION_NOT_FOUND));
+        if (evaluation.getScanSessionId() != null) {
+            advisoryLock.lock(CompositeEvaluationService.COMPOSITE_LOCK_NAMESPACE,
+                    String.valueOf(evaluation.getScanSessionId()));
+            // 락을 기다리는 사이 종합 평가가 커밋한 후보 여부·점수를 읽는다.
+            entityManager.refresh(evaluation);
+        }
         if (evaluation.getCandidateStatus() != CandidateStatus.DISPOSAL_REVIEW) {
             throw new BusinessException(ErrorCode.DISPOSAL_NOT_CANDIDATE);
         }
