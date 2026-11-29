@@ -30,6 +30,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -60,7 +61,12 @@ public class ScanSessionService {
     /**
      * 회차 목록(최신순). 상태가 비어 있으면 전체. 쿼리는 항목 수와 무관하게 3개
      * (페이지 + count + 층 일괄 조회)이다.
+     *
+     * <p>여러 SELECT 를 조합하므로 REPEATABLE_READ 로 하나의 스냅샷을 보게 한다. 기본 격리 수준(READ_COMMITTED)에서는
+     * SELECT 사이에 회차 삭제가 커밋되면 "회차는 있는데 층 정보는 없는" 응답이 만들어질 수 있다. 읽기 전용이라 직렬화 실패나
+     * 잠금 대기가 없다.
      */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<ScanSessionResponse> getSessions(Collection<ScanSessionStatus> statuses, int page, int size) {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
@@ -77,6 +83,8 @@ public class ScanSessionService {
         return PageResponse.from(sessions.map(s -> ScanSessionResponse.of(s, floors.get(s.getId()))));
     }
 
+    /** 회차 상세. 회차와 층 정보를 두 번에 읽으므로 {@link #getSessions} 와 같은 이유로 REPEATABLE_READ 를 쓴다. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ScanSessionResponse getSession(Long id) {
         ScanSession session = scanSessionRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));

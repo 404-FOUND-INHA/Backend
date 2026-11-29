@@ -46,4 +46,7 @@ tasks.named('test') {
 	// 운영(Dockerfile -Duser.timezone=Asia/Seoul)·hibernate.jdbc.time_zone 과 맞춘다. 실행 환경(CI=UTC)에 따라
 	// JDBC 로 읽은 시각이 달라지는 것을 막는다.
 	systemProperty 'user.timezone', 'Asia/Seoul'
+	// 테스트 클래스마다 설정이 다르면 Spring 컨텍스트가 따로 만들어지고, 컨텍스트마다 Hikari 풀이 연결 10개를 유지한다.
+	// 캐시 상한을 두어 오래된 컨텍스트를 닫아야 PostgreSQL 기본 max_connections(100)를 넘지 않는다.
+	systemProperty 'spring.test.context.cache.maxSize', '5'
 }

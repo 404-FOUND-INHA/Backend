@@ -35,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -66,7 +67,14 @@ public class ReviewService {
     private final PostgresAdvisoryLock advisoryLock;
     private final Clock clock;
 
-    /** 검토 필요 관측 목록. reviewed 가 null 이면 전체, true 면 검토 완료만, false 면 미검토만. */
+    /**
+     * 검토 필요 관측 목록. reviewed 가 null 이면 전체, true 면 검토 완료만, false 면 미검토만.
+     *
+     * <p>목록·전체 건수·진행 요약을 각각 따로 읽으므로 REPEATABLE_READ 로 하나의 스냅샷을 보게 한다. 기본 격리 수준
+     * (READ_COMMITTED)에서는 SELECT 사이에 회차 삭제가 커밋되면 "목록 2건, 전체 건수 0" 같은 응답이 만들어질 수 있다.
+     * 읽기 전용이라 직렬화 실패나 잠금 대기가 없고, 검토 저장·확정이 쓰는 advisory 락과도 충돌하지 않는다.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ReviewListResponse list(Long sessionId, Long shelfId, Boolean reviewed, int page, int size) {
         if (!scanSessionRepository.existsById(sessionId)) {
             throw new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND);

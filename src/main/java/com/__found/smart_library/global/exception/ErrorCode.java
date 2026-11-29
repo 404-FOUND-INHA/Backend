@@ -47,6 +47,9 @@ public enum ErrorCode {
     SCAN_OBSERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "SCAN_008", "해당 회차의 관측 도서를 찾을 수 없습니다."),
     SCAN_SESSION_NOT_FINALIZABLE(HttpStatus.CONFLICT, "SCAN_009", "확정할 수 있는 회차 상태가 아닙니다."),
     SCAN_REVIEW_INCOMPLETE(HttpStatus.CONFLICT, "SCAN_010", "검토가 끝나지 않은 관측이 있어 확정할 수 없습니다."),
+    SCAN_SESSION_NOT_DELETABLE(HttpStatus.CONFLICT, "SCAN_011", "확정된 회차는 삭제할 수 없습니다."),
+    SCAN_SESSION_HAS_DEPENDENT_RESULTS(HttpStatus.CONFLICT, "SCAN_012",
+            "확정되지 않은 회차에 있어서는 안 되는 결과 데이터(소재불명 후보·평가 결과)가 있어 삭제할 수 없습니다."),
 
     // Review (사서 검토)
     REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW_001", "검토 기록을 찾을 수 없습니다."),

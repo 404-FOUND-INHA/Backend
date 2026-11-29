@@ -17,7 +17,7 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_DB: smart_library
+          POSTGRES_DB: smart_library_delete_it
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
@@ -33,10 +33,12 @@ jobs:
     env:
       # 테스트 전용 값. 운영 값과 무관하다.
       DB_HOST: localhost
-      DB_NAME: smart_library
+      # 회차 삭제 테스트(전용 환경에서만 실행됨)를 CI 에서도 돌리려고 일회용 DB·Redis 를 그 전용 이름·번호로 맞춘다.
+      DB_NAME: smart_library_delete_it
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
       REDIS_HOST: localhost
+      SPRING_DATA_REDIS_DATABASE: "2"
       JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret-0123456789
     steps:
       - uses: actions/checkout@v4
