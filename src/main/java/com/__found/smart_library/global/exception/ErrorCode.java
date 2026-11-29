@@ -25,6 +25,8 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "AUTH_002", "유효하지 않거나 만료된 Refresh Token입니다."),
     EMAIL_DUPLICATED(HttpStatus.CONFLICT, "USER_001", "이미 가입된 이메일입니다."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "USER_002", "사용자를 찾을 수 없습니다."),
+    LIBRARIAN_REQUEST_NOT_PENDING(HttpStatus.CONFLICT, "USER_003", "승인을 기다리는 사서 권한 신청이 없습니다."),
+    ZONE_NOT_FOUND(HttpStatus.BAD_REQUEST, "USER_004", "사용 중인 서가가 없는 자료실입니다."),
 
     // Shelf
     SHELF_NOT_FOUND(HttpStatus.NOT_FOUND, "SHELF_001", "서가를 찾을 수 없습니다."),

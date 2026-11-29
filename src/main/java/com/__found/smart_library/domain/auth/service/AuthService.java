@@ -4,6 +4,8 @@ import com.__found.smart_library.domain.auth.dto.LoginRequest;
 import com.__found.smart_library.domain.auth.dto.SignupRequest;
 import com.__found.smart_library.domain.auth.dto.TokenResponse;
 import com.__found.smart_library.domain.auth.store.AuthSessionStore;
+import com.__found.smart_library.domain.shelf.repository.ShelfRepository;
+import com.__found.smart_library.domain.shelf.repository.ShelfZoneSummary;
 import com.__found.smart_library.domain.user.dto.UserResponse;
 import com.__found.smart_library.domain.user.entity.AppUser;
 import com.__found.smart_library.domain.user.entity.UserRole;
@@ -12,6 +14,7 @@ import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.global.exception.ErrorCode;
 import com.__found.smart_library.global.security.JwtTokenProvider;
 import com.__found.smart_library.global.security.TokenHasher;
+import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -25,11 +28,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthService {
 
     private final AppUserRepository userRepository;
+    private final ShelfRepository shelfRepository;
     private final AuthSessionStore sessionStore;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
 
-    /** 회원가입. 권한은 항상 STUDENT_WORKER 이며, 사서 권한은 DB에서 직접 부여한다. */
+    /**
+     * 회원가입. 권한은 항상 STUDENT_WORKER 로 시작한다. 사서를 신청하면 승인 대기 상태로 저장하고,
+     * 기존 사서가 승인해야 LIBRARIAN 이 된다(스스로 사서 권한을 얻을 수 없다).
+     */
     @Transactional
     public UserResponse signup(SignupRequest request) {
         String email = normalize(request.email());
@@ -42,6 +49,10 @@ public class AuthService {
                 .name(request.name().trim())
                 .role(UserRole.STUDENT_WORKER)
                 .build();
+        user.assignZone(resolveZone(request.zone()));
+        if (request.requestedRole() == UserRole.LIBRARIAN) {
+            user.requestLibrarian();
+        }
         try {
             userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
@@ -94,6 +105,24 @@ public class AuthService {
     private TokenResponse tokenResponse(AppUser user, String sid, String refreshToken) {
         String accessToken = tokenProvider.createAccessToken(user.getId(), sid, user.getRole());
         return TokenResponse.bearer(accessToken, refreshToken, tokenProvider.accessTokenTtlSeconds());
+    }
+
+    /** 회원가입 화면에서 고를 수 있는 자료실(사용 중 서가가 있는 자료실) 이름. */
+    @Transactional(readOnly = true)
+    public List<String> signupZones() {
+        return shelfRepository.summarizeActiveZones().stream().map(ShelfZoneSummary::getZone).toList();
+    }
+
+    /** 공백이면 지정하지 않고, 값이 있으면 사용 중 서가가 있는 자료실이어야 한다. */
+    private String resolveZone(String zone) {
+        if (zone == null || zone.isBlank()) {
+            return null;
+        }
+        String trimmed = zone.trim();
+        if (!signupZones().contains(trimmed)) {
+            throw new BusinessException(ErrorCode.ZONE_NOT_FOUND);
+        }
+        return trimmed;
     }
 
     private static String normalize(String email) {

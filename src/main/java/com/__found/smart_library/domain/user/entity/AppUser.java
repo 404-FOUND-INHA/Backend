@@ -56,6 +56,21 @@ public class AppUser extends BaseEntity {
 
     private LocalDateTime withdrawnAt;
 
+    /** 담당 자료실(shelf.zone). 선택 사항이다. */
+    @Column(name = "assigned_zone", length = 30)
+    private String zone;
+
+    /** 사서 권한 신청 상태. 신청하지 않았으면 null 이다. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private LibrarianRequestStatus librarianRequestStatus;
+
+    private LocalDateTime librarianRequestedAt;
+
+    private LocalDateTime librarianReviewedAt;
+
+    private Long librarianReviewedBy;
+
     @Builder
     private AppUser(String email, String passwordHash, String name, UserRole role) {
         this.email = email;
@@ -71,6 +86,38 @@ public class AppUser extends BaseEntity {
 
     public void recordLogin() {
         this.lastLoginAt = LocalDateTime.now();
+    }
+
+    /** 담당 자료실을 정한다. null 이면 지정하지 않는다. */
+    public void assignZone(String zone) {
+        this.zone = zone;
+    }
+
+    /** 사서 권한을 신청한다. 승인 전까지 역할은 그대로다. */
+    public void requestLibrarian() {
+        this.librarianRequestStatus = LibrarianRequestStatus.PENDING;
+        this.librarianRequestedAt = LocalDateTime.now();
+    }
+
+    public boolean hasPendingLibrarianRequest() {
+        return librarianRequestStatus == LibrarianRequestStatus.PENDING;
+    }
+
+    /** 사서 권한 신청을 승인해 LIBRARIAN 역할을 준다. 대기 중인 신청인지는 호출하는 쪽이 확인한다. */
+    public void approveLibrarian(Long reviewerId) {
+        this.role = UserRole.LIBRARIAN;
+        reviewLibrarian(LibrarianRequestStatus.APPROVED, reviewerId);
+    }
+
+    /** 사서 권한 신청을 반려한다. 역할은 그대로다. */
+    public void rejectLibrarian(Long reviewerId) {
+        reviewLibrarian(LibrarianRequestStatus.REJECTED, reviewerId);
+    }
+
+    private void reviewLibrarian(LibrarianRequestStatus result, Long reviewerId) {
+        this.librarianRequestStatus = result;
+        this.librarianReviewedAt = LocalDateTime.now();
+        this.librarianReviewedBy = reviewerId;
     }
 
     public void withdraw() {

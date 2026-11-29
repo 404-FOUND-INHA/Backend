@@ -34,9 +34,12 @@ EC2 + Docker Compose 배포 절차는 [docs/DEPLOY.md](docs/DEPLOY.md) 를 본�
 
 | Method | Endpoint | 권한 |
 | --- | --- | --- |
-| POST | `/api/auth/signup` · `/login` · `/refresh` | 공개 |
+| POST | `/api/auth/signup` · `/login` · `/refresh` | 공개 (가입 시 `requestedRole`·`zone` 선택, 사서는 승인 후 권한 부여) |
+| GET | `/api/auth/zones` | 공개 (회원가입용 자료실 목록) |
 | POST | `/api/auth/logout` | 로그인 |
 | GET · DELETE | `/api/users/me` | 로그인 |
+| GET | `/api/users/librarian-requests` | 사서 (승인 대기 중인 사서 권한 신청) |
+| PUT | `/api/users/{id}/librarian-request` | 사서 (`APPROVE` / `REJECT`) |
 | GET | `/api/shelves` · `/{id}` · `/{id}/books` · `/api/maps` | 로그인 |
 | PUT | `/api/shelves/{id}` | 사서 |
 | GET | `/api/books` · `/{id}` · `/{id}/histories` | 로그인 |
