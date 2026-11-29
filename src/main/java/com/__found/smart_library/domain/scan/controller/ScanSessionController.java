@@ -4,6 +4,7 @@ import com.__found.smart_library.domain.scan.dto.ScanRoomResponse;
 import com.__found.smart_library.domain.scan.dto.ScanSessionCreateRequest;
 import com.__found.smart_library.domain.scan.dto.ScanSessionResponse;
 import com.__found.smart_library.domain.scan.entity.ScanSessionStatus;
+import com.__found.smart_library.domain.scan.service.ScanSessionDeleteService;
 import com.__found.smart_library.domain.scan.service.ScanSessionService;
 import com.__found.smart_library.global.response.ApiResponse;
 import com.__found.smart_library.global.response.PageResponse;
@@ -15,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ScanSessionController {
 
     private final ScanSessionService scanSessionService;
+    private final ScanSessionDeleteService scanSessionDeleteService;
 
     /** 회차 생성 화면의 자료실 선택 목록. */
     @GetMapping("/rooms")
@@ -58,5 +61,13 @@ public class ScanSessionController {
     public ApiResponse<ScanSessionResponse> create(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ScanSessionCreateRequest request) {
         return ApiResponse.ok(scanSessionService.create(request, AuthClaims.userId(jwt)));
+    }
+
+    /** 확정 전(IN_PROGRESS·REVIEW) 회차 삭제(사서 전용). 확정된 회차는 삭제할 수 없다. */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('LIBRARIAN')")
+    public ApiResponse<Void> delete(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        scanSessionDeleteService.delete(id, AuthClaims.userId(jwt));
+        return ApiResponse.ok();
     }
 }
