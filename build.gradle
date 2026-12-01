@@ -18,6 +18,7 @@ repositories {
 }
 
 dependencies {
+	implementation 'software.amazon.awssdk:ecs:2.31.78'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'

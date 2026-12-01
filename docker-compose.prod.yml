@@ -40,6 +40,10 @@ services:
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-30m}
       JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-14d}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?.env 에 CORS_ALLOWED_ORIGINS 를 설정하세요}
+      DEVICE_CAPTURE_ENABLED: ${DEVICE_CAPTURE_ENABLED:-false}
+      DEVICE_CAPTURE_SHELF_CODE: ${DEVICE_CAPTURE_SHELF_CODE:-}
+      DEVICE_CAPTURE_KEY: ${DEVICE_CAPTURE_KEY:-}
+      AWS_REGION: ${AWS_REGION:-ap-southeast-2}
       # 선택: 비어 있으면 Vision 결과 수신 API 가 모든 요청을 거부한다 (배포가 실패하지 않는다)
       VISION_API_KEY: ${VISION_API_KEY:-}
       # 선택: 비어 있으면 JEV 평가 요청이 호출 없이 거부된다 (배포가 실패하지 않는다)
