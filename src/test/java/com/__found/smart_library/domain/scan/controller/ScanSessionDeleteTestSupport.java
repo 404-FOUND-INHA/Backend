@@ -40,7 +40,9 @@ import tools.jackson.databind.ObjectMapper;
  */
 @ExtendWith(DeleteTestEnvironment.Condition.class)
 @ContextConfiguration(initializers = DeleteTestEnvironment.Initializer.class)
-@SpringBootTest(properties = "app.vision.api-key=" + ScanSessionDeleteTestSupport.API_KEY)
+// 실제 커밋으로 회차를 확정하므로 자동 가치평가(비동기)가 정리 중인 데이터와 경합하지 않게 끈다.
+@SpringBootTest(properties = {"app.vision.api-key=" + ScanSessionDeleteTestSupport.API_KEY,
+        "app.evaluation.auto-start=false"})
 @AutoConfigureMockMvc
 abstract class ScanSessionDeleteTestSupport {
 
