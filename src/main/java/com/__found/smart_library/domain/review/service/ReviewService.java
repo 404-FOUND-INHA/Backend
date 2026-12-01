@@ -4,6 +4,8 @@ import com.__found.smart_library.domain.audit.entity.AuditLog;
 import com.__found.smart_library.domain.audit.repository.AuditLogRepository;
 import com.__found.smart_library.domain.book.entity.Book;
 import com.__found.smart_library.domain.book.repository.BookRepository;
+import com.__found.smart_library.domain.misplacement.entity.MisplacementInvalidReason;
+import com.__found.smart_library.domain.misplacement.service.MisplacementDecisionService;
 import com.__found.smart_library.domain.observation.entity.BookObservation;
 import com.__found.smart_library.domain.observation.entity.ObservationAnalysisStatus;
 import com.__found.smart_library.domain.observation.repository.BookObservationRepository;
@@ -42,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 사서 검토. 자동 분석 결과(book_observation)는 건드리지 않고 검토 결과(review)를 따로 저장한다.
  *
  * <p>검토는 회차가 REVIEW 상태(Vision 결과 수신 후 ~ 확정 전)일 때만, 분석 결과가 REVIEW_REQUIRED 인 관측에만 할 수 있다.
+ * 검토의 도서·최종 상태를 바꾸거나 검토를 취소하면 그 관측의 오배치 조치를 무효로 표시한다(MisplacementDecisionService).
  * 같은 회차의 검토를 같은 락으로 직렬화하므로 같은 도서를 서로 다른 관측에 동시에 확정하거나, 확정 처리와 검토가
  * 엇갈리는 일이 없다.
  */
@@ -64,6 +67,7 @@ public class ReviewService {
     private final BookRepository bookRepository;
     private final AppUserRepository userRepository;
     private final AuditLogRepository auditLogRepository;
+    private final MisplacementDecisionService misplacementDecisionService;
     private final PostgresAdvisoryLock advisoryLock;
     private final Clock clock;
 
@@ -123,6 +127,9 @@ public class ReviewService {
 
         Review review = reviewRepository.findByObservationId(observationId).orElse(null);
         Map<String, Object> before = review == null ? null : snapshot(review);
+        // 도서나 최종 상태가 바뀌면 이 관측의 오배치 조치는 이전 판정을 근거로 한 것이므로 무효로 표시한다.
+        boolean resultChanged = review != null && (!Objects.equals(review.getFinalBookId(), finalBookId)
+                || review.getFinalStatus() != finalStatus);
         String auditAction = review == null ? AuditLog.ACTION_CREATE : AuditLog.ACTION_UPDATE;
         if (review == null) {
             review = Review.forObservation(observationId);
@@ -131,6 +138,10 @@ public class ReviewService {
         review = reviewRepository.saveAndFlush(review);
 
         record(reviewerId, review.getId(), auditAction, before, snapshot(review));
+        if (resultChanged) {
+            misplacementDecisionService.invalidateForReview(observationId, MisplacementInvalidReason.REVIEW_CHANGED,
+                    reviewerId);
+        }
         return ReviewResult.of(review, book, reviewerName(reviewerId));
     }
 
@@ -147,6 +158,8 @@ public class ReviewService {
         reviewRepository.delete(review);
         reviewRepository.flush();
         record(actorId, review.getId(), AuditLog.ACTION_DELETE, before, null);
+        misplacementDecisionService.invalidateForReview(observationId, MisplacementInvalidReason.REVIEW_CANCELED,
+                actorId);
     }
 
     /**

@@ -67,6 +67,7 @@ public class ScanSessionDeleteService {
         // 7. 독립 데이터는 참조만 해제하고, 종속 데이터는 FK 자식부터 지운다.
         int conditionReports = deleteRepository.detachConditionReports(sessionId);
         int workTasks = deleteRepository.detachWorkTasks(sessionId);
+        int misplacementDecisions = deleteRepository.deleteMisplacementDecisions(sessionId);
         int reviews = deleteRepository.deleteReviews(sessionId);
         int candidates = deleteRepository.deleteMatchCandidates(sessionId);
         int observations = deleteRepository.deleteObservations(sessionId);
@@ -86,6 +87,7 @@ public class ScanSessionDeleteService {
         before.put("observationCount", observations);
         before.put("candidateCount", candidates);
         before.put("reviewCount", reviews);
+        before.put("misplacementDecisionCount", misplacementDecisions);
         before.put("detachedConditionReportCount", conditionReports);
         before.put("detachedWorkTaskCount", workTasks);
         auditLogRepository.save(AuditLog.builder()
