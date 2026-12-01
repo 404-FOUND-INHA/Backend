@@ -86,13 +86,30 @@ public class VisionObservationService {
     }
 
     @Transactional
-    public ReceiveResult receive(VisionResultRequest request) {
+    public ReceiveResult receive(VisionResultRequest request, String captureToken) {
         List<ShelfItems> shelves = normalize(request);
 
         ScanSession session = scanSessionRepository.findByIdForUpdate(request.scanSessionId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
+        var deviceResult = scanSessionRepository.acceptsDeviceResult(session.getId(), captureToken,
+                shelves.size() == 1 ? shelves.get(0).shelfCode() : "");
+        if (!deviceResult.orElse(captureToken.isEmpty())) {
+            throw new BusinessException(ErrorCode.SCAN_RESULT_NOT_RECEIVABLE, "해당 서가의 유효한 촬영 신호가 필요합니다.");
+        }
         List<ScanSessionShelf> targets = scanSessionShelfRepository.findByIdScanSessionId(session.getId());
         List<ShelfItems> resolved = resolveTargetShelves(session.getId(), shelves);
+        if (deviceResult.isPresent()) {
+            Long shelfId = resolved.get(0).shelfId();
+            var target = targets.stream().filter(t -> t.getId().getShelfId().equals(shelfId))
+                    .findFirst().orElseThrow();
+            if (target.getScanStatus() == ScanShelfStatus.RESULT_RECEIVED) {
+                return replay(session, List.of(target), resolved);
+            }
+            if (session.getStatus() != ScanSessionStatus.IN_PROGRESS) {
+                throw new BusinessException(ErrorCode.SCAN_RESULT_NOT_RECEIVABLE);
+            }
+            return storeResults(session, List.of(target), resolved, targets.size() == 1);
+        }
 
         return session.getStatus() == ScanSessionStatus.IN_PROGRESS
                 ? receiveNew(session, targets, resolved)
@@ -114,7 +131,11 @@ public class VisionObservationService {
                     "회차의 점검 대상 서가가 요청에 모두 포함되어야 합니다. 누락된 서가: " + shelfCodes(session.getId(), missing));
         }
 
-        // 회차 전체 관측을 한 목록으로 모아 분석을 1회만 호출한다.
+        return storeResults(session, targets, shelves, true);
+    }
+
+    private ReceiveResult storeResults(ScanSession session, List<ScanSessionShelf> targets,
+                                       List<ShelfItems> shelves, boolean complete) {
         List<Long> shelfIds = new ArrayList<>();
         List<Item> items = new ArrayList<>();
         List<AnalysisInput> inputs = new ArrayList<>();
@@ -152,7 +173,7 @@ public class VisionObservationService {
                     .max(Comparator.naturalOrder()).orElse(null);
             target.receiveResult(shelfItems.size(), scannedAt);
         }
-        session.markReviewReady();
+        if (complete) session.markReviewReady();
 
         return new ReceiveResult(response(session, targets.size(), countOf(analyses)), true);
     }

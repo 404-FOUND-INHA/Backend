@@ -9,6 +9,8 @@ EC2 한 대에 Nginx · Spring Boot · PostgreSQL · Redis를 `docker-compose.pr
 
 외부에 열리는 포트는 nginx의 80/443뿐이다. 백엔드·Postgres·Redis는 컨테이너 내부 네트워크로만 접근한다.
 
+웹에서 OCR 태스크를 시작하는 데 필요한 IAM 권한과 기기 설정은 [서가 한 컷 점검](DEVICE_CAPTURE.md)에 정리했다.
+
 ## 0. 사전 조건
 - EC2(Ubuntu 24.04, 메모리 2GB 이상), Elastic IP 연결
 - 보안그룹: 80, 443은 전체 허용 / 5432, 6379, 8080은 열지 않음 / 22는 아래 참고

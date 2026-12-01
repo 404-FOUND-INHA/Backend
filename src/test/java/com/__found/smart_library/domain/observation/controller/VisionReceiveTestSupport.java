@@ -31,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest(properties = "app.vision.api-key=" + VisionReceiveTestSupport.API_KEY)
 @AutoConfigureMockMvc
-abstract class VisionReceiveTestSupport {
+public abstract class VisionReceiveTestSupport {
 
     static final String API_KEY = "test-only-vision-api-key-not-a-secret-000001";
     static final String HEADER = "X-Vision-Api-Key";

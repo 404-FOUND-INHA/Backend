@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -32,9 +33,10 @@ public class VisionObservationController {
     @PostMapping("/observations")
     @PreAuthorize("hasRole('VISION')")
     public ResponseEntity<ApiResponse<VisionResultResponse>> receive(
-            @Valid @RequestBody VisionResultRequest request) {
+            @Valid @RequestBody VisionResultRequest request,
+            @RequestHeader(name = "X-Capture-Token", defaultValue = "") String captureToken) {
         long startNanos = System.nanoTime();
-        ReceiveResult result = visionObservationService.receive(request);
+        ReceiveResult result = visionObservationService.receive(request, captureToken);
         // 서비스 트랜잭션은 receive() 가 반환되면 이미 커밋된 뒤이므로 여기서 처리 완료를 기록한다(커밋 실패는 예외로 여기까지 오지 않는다).
         log.info("Vision 결과 처리 완료: sessionId={}, created={}, observations={}, elapsedMs={}",
                 result.response().scanSessionId(), result.created(), result.response().observationCount(),
