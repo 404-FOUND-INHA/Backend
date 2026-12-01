@@ -1,6 +1,8 @@
 package com.__found.smart_library.domain.shelf.controller;
 
 import com.__found.smart_library.domain.book.dto.BookSummaryResponse;
+import com.__found.smart_library.domain.shelf.dto.ShelfCreateRequest;
+import com.__found.smart_library.domain.shelf.dto.ShelfPlacementRequest;
 import com.__found.smart_library.domain.shelf.dto.ShelfResponse;
 import com.__found.smart_library.domain.shelf.dto.ShelfUpdateRequest;
 import com.__found.smart_library.domain.shelf.service.ShelfService;
@@ -11,6 +13,10 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -44,6 +50,20 @@ public class ShelfController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(shelfService.books(shelfId, page, size));
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('LIBRARIAN')")
+    public ApiResponse<ShelfResponse> create(@Valid @RequestBody ShelfCreateRequest request) {
+        return ApiResponse.ok(shelfService.create(request));
+    }
+
+    @PatchMapping("/{shelfId}/placement")
+    @PreAuthorize("hasRole('LIBRARIAN')")
+    public ApiResponse<ShelfResponse> place(
+            @PathVariable Long shelfId, @Valid @RequestBody ShelfPlacementRequest request) {
+        return ApiResponse.ok(shelfService.place(shelfId, request));
     }
 
     @PutMapping("/{shelfId}")

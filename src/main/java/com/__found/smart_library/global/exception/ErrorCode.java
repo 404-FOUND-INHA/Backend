@@ -30,6 +30,7 @@ public enum ErrorCode {
 
     // Shelf
     SHELF_NOT_FOUND(HttpStatus.NOT_FOUND, "SHELF_001", "서가를 찾을 수 없습니다."),
+    SHELF_CODE_DUPLICATED(HttpStatus.CONFLICT, "SHELF_003", "이미 등록된 서가 코드입니다."),
     SHELF_MARKER_DUPLICATED(HttpStatus.CONFLICT, "SHELF_002", "이미 사용 중인 마커 ID입니다."),
 
     // Book

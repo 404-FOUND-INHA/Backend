@@ -8,12 +8,14 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import org.hibernate.annotations.DynamicUpdate;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Getter
 @Entity
+@DynamicUpdate
 @Table(name = "shelf")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Shelf extends BaseEntity {
@@ -61,6 +63,24 @@ public class Shelf extends BaseEntity {
 
     @Column(name = "is_active", nullable = false)
     private boolean active;
+
+    public static Shelf create(String shelfCode) {
+        Shelf shelf = new Shelf();
+        shelf.shelfCode = shelfCode;
+        shelf.active = true;
+        return shelf;
+    }
+
+    public void place(String zone, int floorNo, BigDecimal mapX, BigDecimal mapY, BigDecimal widthCm,
+                      BigDecimal depthCm, BigDecimal rotationDegree) {
+        this.zone = zone;
+        this.floorNo = floorNo;
+        this.mapX = mapX;
+        this.mapY = mapY;
+        this.widthCm = widthCm;
+        this.depthCm = depthCm;
+        this.rotationDegree = rotationDegree;
+    }
 
     /** PUT 은 전체 교체이므로 값이 없으면 null 로 덮어쓴다. shelfCode 는 변경하지 않는다. */
     public void replaceConfiguration(String zone, Integer floorNo, Integer shelfNo, Integer levelNo,
