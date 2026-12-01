@@ -78,8 +78,8 @@ class ScanFinalizeTest {
     void finalize_reflectsFoundBooksOnly() throws Exception {
         // 자동 정상: 현재 서가가 비어 있던 도서 -> 관측 서가로 기록
         Book autoNormal = saveBook(shelfA, null, LifecycleStatus.NORMAL);
-        // 자동 오배치: 정상 배치 서가는 그대로 두고 현재 서가만 관측 서가로
-        Book autoMisplaced = saveBook(shelfA, shelfA, LifecycleStatus.NORMAL);
+        // 자동 오배치를 사서가 이동 완료: 발견 서가(B)가 아니라 정상 배치 서가(A)로 기록하고 정상 배치 서가는 그대로
+        Book autoMisplaced = saveBook(shelfA, null, LifecycleStatus.NORMAL);
         // 이미 그 서가에 있던 도서: 바뀐 것이 없으므로 이력도 남지 않는다
         Book unchanged = saveBook(shelfA, shelfA, LifecycleStatus.NORMAL);
         // 소재불명이었다가 찾은 도서 -> NORMAL 로 복구
@@ -93,7 +93,8 @@ class ScanFinalizeTest {
         Book untouched = saveBook(shelfA, shelfB, LifecycleStatus.NORMAL);
 
         observation(shelfA, 1, autoNormal.getId(), "NORMAL", null);
-        observation(shelfB, 1, autoMisplaced.getId(), "MISPLACED", "WRONG_SHELF");
+        Long obsMisplaced = observation(shelfB, 1, autoMisplaced.getId(), "MISPLACED", "WRONG_SHELF");
+        relocated(obsMisplaced, autoMisplaced.getId(), shelfB.getId(), shelfA.getId());
         observation(shelfA, 2, unchanged.getId(), "NORMAL", null);
         observation(shelfA, 3, wasMissing.getId(), "NORMAL", null);
         observation(shelfA, 4, damaged.getId(), "NORMAL", null);
@@ -120,9 +121,10 @@ class ScanFinalizeTest {
         assertThat(summary.get("restoredFromMissing").asLong()).isEqualTo(1);
         assertThat(summary.get("unidentified").asLong()).isEqualTo(1);
         assertThat(summary.get("excluded").asLong()).isEqualTo(1);
+        assertThat(summary.get("relocated").asLong()).isEqualTo(1);
 
         assertThat(currentShelf(autoNormal)).isEqualTo(shelfA.getId());
-        assertThat(currentShelf(autoMisplaced)).isEqualTo(shelfB.getId());
+        assertThat(currentShelf(autoMisplaced)).isEqualTo(shelfA.getId());
         assertThat(expectedShelf(autoMisplaced)).isEqualTo(shelfA.getId());   // 정상 배치 서가는 그대로
         assertThat(currentShelf(unchanged)).isEqualTo(shelfA.getId());
         assertThat(currentShelf(wasMissing)).isEqualTo(shelfA.getId());
@@ -348,5 +350,13 @@ class ScanFinalizeTest {
         jdbc.update("insert into review (observation_id, final_book_id, final_status, review_action, reviewer_id, "
                 + "reviewed_at) values (?, ?, ?, ?, ?, now())", observationId, finalBookId, finalStatus, action,
                 userId);
+    }
+
+    /** 사서가 오배치 도서를 정상 배치 서가로 이동 완료한 조치(1차 조치). 확정 조건이다. */
+    private void relocated(Long observationId, Long bookId, Long detectedShelfId, Long expectedShelfId) {
+        jdbc.update("insert into misplacement_decision (observation_id, scan_session_id, book_id, decision, "
+                + "detected_shelf_id, expected_shelf_id, decided_by, decided_at, version, created_at, updated_at) "
+                + "values (?, ?, ?, 'RELOCATED', ?, ?, ?, now(), 0, now(), now())", observationId, sessionId, bookId,
+                detectedShelfId, expectedShelfId, userId);
     }
 }

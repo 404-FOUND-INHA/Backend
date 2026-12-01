@@ -101,7 +101,8 @@ class MissingCandidateTest {
         Book noExpectedShelf = saveBook(null, LifecycleStatus.NORMAL, LoanStatus.AVAILABLE);
 
         observation(shelfA, 1, found.getId(), "NORMAL", null);
-        observation(shelfB, 2, misplacedFound.getId(), "MISPLACED", "WRONG_SHELF");
+        Long misplacedObs = observation(shelfB, 2, misplacedFound.getId(), "MISPLACED", "WRONG_SHELF");
+        relocated(misplacedObs, misplacedFound.getId(), shelfB.getId(), shelfA.getId());
         Long unidentified = observation(shelfA, 3, null, "REVIEW_REQUIRED", "OCR_FAILED");
         review(unidentified, "MARK_UNIDENTIFIED", null, "UNIDENTIFIED");
         em.flush();
@@ -123,7 +124,8 @@ class MissingCandidateTest {
         // 후보를 만들어도 BOOK 상태는 바꾸지 않는다
         assertThat(jdbc.queryForObject("select lifecycle_status from book where book_id = ?", String.class,
                 missing.getId())).isEqualTo("NORMAL");
-        assertThat(List.of(disposed, onLoan, lost, onWaitingShelf, onOtherShelf, noExpectedShelf))
+        // 정상 배치 서가로 이동 완료한 오배치 도서는 소재불명 후보가 아니다
+        assertThat(List.of(misplacedFound, disposed, onLoan, lost, onWaitingShelf, onOtherShelf, noExpectedShelf))
                 .allSatisfy(b -> assertThat(candidateBookIds()).doesNotContain(b.getId()));
     }
 
@@ -453,5 +455,13 @@ class MissingCandidateTest {
         jdbc.update("insert into review (observation_id, final_book_id, final_status, review_action, reviewer_id, "
                 + "reviewed_at) values (?, ?, ?, ?, ?, now())", observationId, finalBookId, finalStatus, action,
                 userId);
+    }
+
+    /** 사서가 오배치 도서를 정상 배치 서가로 이동 완료한 조치(1차 조치). 확정 조건이다. */
+    private void relocated(Long observationId, Long bookId, Long detectedShelfId, Long expectedShelfId) {
+        jdbc.update("insert into misplacement_decision (observation_id, scan_session_id, book_id, decision, "
+                + "detected_shelf_id, expected_shelf_id, decided_by, decided_at, version, created_at, updated_at) "
+                + "values (?, ?, ?, 'RELOCATED', ?, ?, ?, now(), 0, now(), now())", observationId, sessionId, bookId,
+                detectedShelfId, expectedShelfId, userId);
     }
 }

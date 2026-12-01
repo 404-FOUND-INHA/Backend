@@ -202,7 +202,17 @@ class EvaluationQueryApiTest extends EvaluationQueryTestSupport {
         assertThat(shelves.get(2).get("shelf").isNull()).isTrue();
         assertThat(shelves.get(2).get("books").get(0).get("bookId").asLong()).isEqualTo(d);
         // 보존·평가 불가 도서는 후보가 아니므로 s2 는 나오지 않는다
-        assertThat(shelves.toString()).doesNotContain(String.valueOf(c)).doesNotContain(prefix + "-S2");
+        // (응답 전체 문자열 비교는 다른 ID·좌표에 숫자가 우연히 포함되면 실패하므로 값을 꺼내 비교한다)
+        List<Long> bookIds = new ArrayList<>();
+        List<String> shelfCodes = new ArrayList<>();
+        for (JsonNode shelf : shelves) {
+            if (!shelf.get("shelf").isNull()) {
+                shelfCodes.add(shelf.get("shelf").get("shelfCode").asString());
+            }
+            shelf.get("books").forEach(book -> bookIds.add(book.get("bookId").asLong()));
+        }
+        assertThat(bookIds).doesNotContain(c);
+        assertThat(shelfCodes).doesNotContain(prefix + "-S2");
     }
 
     @Test

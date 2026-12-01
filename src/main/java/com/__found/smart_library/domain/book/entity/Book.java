@@ -126,11 +126,6 @@ public class Book extends BaseEntity {
         }
     }
 
-    /** 사서가 도서를 다른 서가로 옮긴 결과를 마지막 확인 서가에 반영한다. 정상 배치 서가·상태는 바꾸지 않는다. */
-    public void moveTo(Shelf shelf) {
-        this.currentShelf = shelf;
-    }
-
     /** PATCH 용 부분 수정: null 로 들어온 값은 기존 값을 유지한다. registrationNo 는 바꿀 수 없다. */
     public void applyPatch(String isbn, String title, String author, String publisher, Integer publishedYear,
                            String edition, String callNumberRaw, String classificationNo, String bookSymbol,

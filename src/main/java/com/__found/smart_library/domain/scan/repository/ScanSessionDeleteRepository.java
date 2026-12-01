@@ -59,6 +59,10 @@ public class ScanSessionDeleteRepository {
 
     // ---- 회차 종속 데이터: FK 의 자식부터 삭제 ----
 
+    public int deleteMisplacementDecisions(Long sessionId) {
+        return update("delete from misplacement_decision where scan_session_id = :id", sessionId);
+    }
+
     public int deleteReviews(Long sessionId) {
         return update("""
                 delete from review where observation_id in

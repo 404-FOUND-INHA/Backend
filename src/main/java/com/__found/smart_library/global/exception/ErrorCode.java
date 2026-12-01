@@ -53,6 +53,7 @@ public enum ErrorCode {
     SCAN_SESSION_NOT_DELETABLE(HttpStatus.CONFLICT, "SCAN_011", "확정된 회차는 삭제할 수 없습니다."),
     SCAN_SESSION_HAS_DEPENDENT_RESULTS(HttpStatus.CONFLICT, "SCAN_012",
             "확정되지 않은 회차에 있어서는 안 되는 결과 데이터(소재불명 후보·평가 결과)가 있어 삭제할 수 없습니다."),
+    SCAN_MISPLACEMENT_INCOMPLETE(HttpStatus.CONFLICT, "SCAN_013", "정상 배치 서가로 이동 완료되지 않은 오배치 도서가 있어 확정할 수 없습니다."),
 
     // Review (사서 검토)
     REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW_001", "검토 기록을 찾을 수 없습니다."),
@@ -75,10 +76,9 @@ public enum ErrorCode {
     DISPOSAL_NOT_CANDIDATE(HttpStatus.CONFLICT, "DISPOSAL_001", "폐기 검토 후보에만 조치를 저장할 수 있습니다."),
 
     // Misplacement (오배치 조치)
-    MISPLACEMENT_SESSION_NOT_COMPLETED(HttpStatus.CONFLICT, "MISPLACE_001", "점검이 확정된 회차에서만 오배치 조치를 저장할 수 있습니다."),
+    MISPLACEMENT_SESSION_NOT_OPEN(HttpStatus.CONFLICT, "MISPLACE_001", "검토 중(REVIEW)인 회차에서만 오배치 조치를 저장할 수 있습니다."),
     MISPLACEMENT_NOT_TARGET(HttpStatus.CONFLICT, "MISPLACE_002", "오배치로 판정된 관측에만 조치를 저장할 수 있습니다."),
-    MISPLACEMENT_NO_EXPECTED_SHELF(HttpStatus.CONFLICT, "MISPLACE_003", "정상 배치 서가가 지정되지 않은 도서라 이동 완료로 저장할 수 없습니다."),
-    MISPLACEMENT_LOCATION_CHANGED(HttpStatus.CONFLICT, "MISPLACE_004", "도서의 현재 서가가 점검 때와 달라 이동 완료로 저장할 수 없습니다. 최근 점검 결과를 확인해 주세요.");
+    MISPLACEMENT_NO_EXPECTED_SHELF(HttpStatus.CONFLICT, "MISPLACE_003", "정상 배치 서가가 지정되지 않은 도서라 이동 완료로 저장할 수 없습니다.");
 
     private final HttpStatus status;
     private final String code;

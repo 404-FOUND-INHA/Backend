@@ -51,7 +51,7 @@ EC2 + Docker Compose 배포 절차는 [docs/DEPLOY.md](docs/DEPLOY.md) 를 본�
 | POST | `/api/evaluation/settings/preview` | 로그인 (저장하지 않은 기준의 예상 폐기 검토 후보 수, 저장 안 함) |
 | GET | `/api/scan-sessions/{id}/reviews` | 로그인 (검토 필요 관측 목록·진행 현황) |
 | PUT · DELETE | `/api/scan-sessions/{id}/observations/{observationId}/review` | 사서 (검토 저장·취소) |
-| POST | `/api/scan-sessions/{id}/finalize` | 사서 (검토 완료 후 회차 확정, BOOK 반영) |
+| POST | `/api/scan-sessions/{id}/finalize` | 사서 (검토 완료·오배치 이동 완료 후 회차 확정, BOOK 반영. 이동 완료 도서는 정상 배치 서가로) |
 | POST | `/api/scan-sessions/{id}/jev-evaluations` | 사서 (점검 확정된 회차의 도서를 JEV 에 평가시켜 결과 저장, 재호출 안전) |
 | GET | `/api/scan-sessions/{id}/missing-candidates` | 로그인 (소재불명 후보 목록) |
 | PUT | `/api/missing-candidates/{id}/review` | 로그인 (현장 확인 결과 기록) |
@@ -61,8 +61,9 @@ EC2 + Docker Compose 배포 절차는 [docs/DEPLOY.md](docs/DEPLOY.md) 를 본�
 | GET | `/api/scan-sessions/{id}/disposal-candidates/by-shelf` | 로그인 (서가별 폐기 검토 후보, 3D 시각화용, `shelfId` 선택) |
 | PUT | `/api/evaluations/{evaluationId}/disposal-decision` | 사서 (폐기 검토 후보 조치: `DISPOSE`·`KEEP`·`HOLD`, 메모) |
 | GET | `/api/disposal-decisions` | 로그인 (폐기 조치 목록, `decision`·`zone` 필터, 최근 조치 순) |
-| GET · PUT | `/api/scan-sessions/{id}/observations/{observationId}/misplacement-decision` | GET 로그인, PUT 사서 (확정된 회차의 오배치 관측 조치: `RELOCATED`·`FALSE_DETECTION`·`HOLD`, 메모. 이동 완료면 도서 현재 서가를 정상 배치 서가로 반영) |
-| GET | `/api/scan-sessions/{id}/misplacement-decisions` | 로그인 (회차의 오배치 조치 목록, `shelfId` 선택) |
+| GET · PUT | `/api/scan-sessions/{id}/observations/{observationId}/misplacement-decision` | GET 로그인, PUT 사서 (REVIEW 회차의 오배치 관측 조치: `RELOCATED`·`FALSE_DETECTION`·`HOLD`, 메모. 기록만 하고 도서 위치는 회차 확정 때 반영, 응답의 `effective` 로 유효 여부) |
+| GET | `/api/scan-sessions/{id}/misplacement-decisions` | 로그인 (회차의 오배치 조치 목록, 무효 포함, `shelfId` 선택) |
+| GET | `/api/scan-sessions/{id}/action-summary` | 로그인 (1차 조치 현황: 검토 필요·오배치 전체/완료/미처리, 확정 가능 여부) |
 | GET | `/api/scan-sessions/{id}/books/{bookId}/evaluation` | 로그인 (도서 평가 상세: 종합 결과·선정 근거·평가축별 JEV/Backend 결과) |
 
 ## 프로젝트 구조

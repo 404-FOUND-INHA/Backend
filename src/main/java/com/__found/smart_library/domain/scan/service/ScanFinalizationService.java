@@ -5,6 +5,8 @@ import com.__found.smart_library.domain.audit.repository.AuditLogRepository;
 import com.__found.smart_library.domain.book.entity.Book;
 import com.__found.smart_library.domain.book.entity.LifecycleStatus;
 import com.__found.smart_library.domain.book.repository.BookRepository;
+import com.__found.smart_library.domain.misplacement.repository.MisplacementTarget;
+import com.__found.smart_library.domain.misplacement.repository.MisplacementTargetRepository;
 import com.__found.smart_library.domain.missing.service.MissingCandidateGenerator;
 import com.__found.smart_library.domain.observation.entity.ObservationAnalysisStatus;
 import com.__found.smart_library.domain.review.entity.ReviewFinalStatus;
@@ -12,6 +14,7 @@ import com.__found.smart_library.domain.review.repository.ReviewQueryRepository;
 import com.__found.smart_library.domain.review.repository.ReviewQueryRepository.ReviewCounts;
 import com.__found.smart_library.domain.review.service.ReviewService;
 import com.__found.smart_library.domain.scan.dto.FinalizeResponse;
+import com.__found.smart_library.domain.scan.dto.ScanActionSummaryResponse;
 import com.__found.smart_library.domain.scan.entity.ScanSession;
 import com.__found.smart_library.domain.scan.entity.ScanSessionStatus;
 import com.__found.smart_library.domain.scan.repository.BookFinding;
@@ -38,13 +41,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 장서점검 회차 확정. 사서 검토가 모두 끝난 회차(REVIEW)만 확정할 수 있고, 확정하면 점검에서 위치가 확인된 도서를
- * BOOK 에 반영한 뒤 회차를 COMPLETED 로 바꾼다. 전체가 하나의 트랜잭션이라 어느 단계에서 실패해도 아무것도 바뀌지 않는다.
+ * 장서점검 회차 확정. 1차 사서 조치(검토 필요 관측 검토, 오배치 도서 이동 완료)가 모두 끝난 회차(REVIEW)만 확정할 수
+ * 있고, 확정하면 점검에서 위치가 확인된 도서를 BOOK 에 반영한 뒤 회차를 COMPLETED 로 바꾼다. 전체가 하나의 트랜잭션이라 어느 단계에서 실패해도 아무것도 바뀌지 않는다.
  *
  * <p>BOOK 반영 규칙(도서가 식별되어 서가가 정해진 관측만 대상):
  * <ul>
- *   <li>정상·오배치(자동 판정 또는 사서 확정): 마지막 확인 서가(current_shelf)를 관측 서가로 바꾼다.
- *       정상 배치 서가(expected_shelf)는 바꾸지 않아 오배치 도서를 나중에 제자리로 돌려놓을 수 있다.</li>
+ *   <li>정상(자동 판정 또는 사서 확정): 마지막 확인 서가(current_shelf)를 관측 서가로 바꾼다.</li>
+ *   <li>오배치(자동 판정 또는 사서 확정): 확정하려면 모두 유효한 이동 완료여야 하며, 마지막 확인 서가를 발견 서가가 아니라
+ *       정상 배치 서가로 바꾼다. 정상 배치 서가(expected_shelf)는 바꾸지 않는다.</li>
  *   <li>소재불명(MISSING)이던 도서를 찾았으면 정상(NORMAL)으로 되돌린다. 훼손·제적 상태는 바꾸지 않는다.</li>
  *   <li>식별 불가·제외: 어떤 도서인지 정해지지 않았거나 도서가 아니므로 BOOK 을 바꾸지 않는다.</li>
  *   <li>점검에서 발견되지 않은 도서는 BOOK 을 바꾸지 않고 소재불명 후보(missing_candidate)로만 만든다.</li>
@@ -72,6 +76,7 @@ public class ScanFinalizationService {
     private final ShelfRepository shelfRepository;
     private final AuditLogRepository auditLogRepository;
     private final MissingCandidateGenerator missingCandidateGenerator;
+    private final MisplacementTargetRepository misplacementTargetRepository;
     private final PostgresAdvisoryLock advisoryLock;
     private final Clock clock;
 
@@ -90,8 +95,18 @@ public class ScanFinalizationService {
             throw new BusinessException(ErrorCode.SCAN_REVIEW_INCOMPLETE,
                     "검토가 끝나지 않은 관측이 " + remaining + "건 있어 확정할 수 없습니다.");
         }
+        List<MisplacementTarget> misplaced = misplacementTargetRepository.findBySession(sessionId);
+        long unrelocated = misplaced.stream().filter(t -> !t.relocated()).count();
+        if (unrelocated > 0) {
+            throw new BusinessException(ErrorCode.SCAN_MISPLACEMENT_INCOMPLETE,
+                    "정상 배치 서가로 이동 완료되지 않은 오배치 도서가 " + unrelocated + "건 있어 확정할 수 없습니다.");
+        }
 
         Map<Long, Long> shelfByBook = collectFindings(sessionId);
+        // 이동 완료한 오배치 도서는 발견 서가가 아니라 정상 배치 서가에 있다.
+        for (MisplacementTarget t : misplaced) {
+            shelfByBook.put(t.bookId(), t.expectedShelfId());
+        }
         Reflection reflection = reflectToBooks(shelfByBook, userId);
 
         LocalDateTime now = LocalDateTime.now(clock);
@@ -109,7 +124,19 @@ public class ScanFinalizationService {
         }
         return FinalizeResponse.of(session, new FinalizeResponse.Summary(
                 shelfByBook.size(), reflection.locationChanged(), reflection.restoredFromMissing(),
-                unidentified, excluded, missingCandidates));
+                unidentified, excluded, missingCandidates, misplaced.size()));
+    }
+
+    /** 1차 사서 조치 현황과 확정 가능 여부. 확정 조건과 같은 쿼리로 센다. */
+    public ScanActionSummaryResponse actionSummary(Long sessionId) {
+        ScanSession session = scanSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
+        ReviewCounts counts = reviewQueryRepository.countAll(sessionId);
+        List<MisplacementTarget> misplaced = misplacementTargetRepository.findBySession(sessionId);
+        long relocated = misplaced.stream().filter(MisplacementTarget::relocated).count();
+        return ScanActionSummaryResponse.of(sessionId, session.getStatus(),
+                ScanActionSummaryResponse.Progress.of(counts.totalRequired(), counts.reviewed()),
+                ScanActionSummaryResponse.MisplacedProgress.of(misplaced.size(), relocated));
     }
 
     /**
