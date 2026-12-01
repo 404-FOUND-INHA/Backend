@@ -3,6 +3,8 @@ package com.__found.smart_library.domain.shelf.service;
 import com.__found.smart_library.domain.book.dto.BookSummaryResponse;
 import com.__found.smart_library.domain.book.service.BookService;
 import com.__found.smart_library.domain.shelf.dto.MapResponse;
+import com.__found.smart_library.domain.shelf.dto.ShelfCreateRequest;
+import com.__found.smart_library.domain.shelf.dto.ShelfPlacementRequest;
 import com.__found.smart_library.domain.shelf.dto.ShelfResponse;
 import com.__found.smart_library.domain.shelf.dto.ShelfUpdateRequest;
 import com.__found.smart_library.domain.shelf.entity.Shelf;
@@ -14,6 +16,8 @@ import com.__found.smart_library.global.response.PageResponse;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -81,6 +85,34 @@ public class ShelfService {
                 r.depthCm(), r.rotationDegree(), r.displayOrder(), r.active());
         shelfRepository.flush();
         return ShelfResponse.of(shelf, bookService.countByShelf(shelfId));
+    }
+
+    @Transactional
+    public ShelfResponse create(ShelfCreateRequest request) {
+        Shelf shelf = Shelf.create(request.shelfCode().trim());
+        applyPlacement(shelf, request.placement());
+        try {
+            shelfRepository.saveAndFlush(shelf);
+        } catch (DataIntegrityViolationException ex) {
+            if (ex.getCause() instanceof ConstraintViolationException constraint
+                    && "uk_shelf_code".equals(constraint.getConstraintName())) {
+                throw new BusinessException(ErrorCode.SHELF_CODE_DUPLICATED);
+            }
+            throw ex;
+        }
+        return ShelfResponse.of(shelf, 0L);
+    }
+
+    @Transactional
+    public ShelfResponse place(Long id, ShelfPlacementRequest request) {
+        Shelf shelf = find(id);
+        applyPlacement(shelf, request);
+        shelfRepository.flush();
+        return ShelfResponse.of(shelf, bookService.countByShelf(id));
+    }
+
+    private void applyPlacement(Shelf shelf, ShelfPlacementRequest r) {
+        shelf.place(r.zone().trim(), r.floorNo(), r.mapX(), r.mapY(), r.widthCm(), r.depthCm(), r.rotationDegree());
     }
 
     private Shelf find(Long shelfId) {
