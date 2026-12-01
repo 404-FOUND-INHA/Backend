@@ -69,7 +69,13 @@ public enum ErrorCode {
     EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "EVAL_006", "종합 평가 결과를 찾을 수 없습니다. 종합 평가를 먼저 실행해 주세요."),
 
     // Disposal (폐기 조치)
-    DISPOSAL_NOT_CANDIDATE(HttpStatus.CONFLICT, "DISPOSAL_001", "폐기 검토 후보에만 조치를 저장할 수 있습니다.");
+    DISPOSAL_NOT_CANDIDATE(HttpStatus.CONFLICT, "DISPOSAL_001", "폐기 검토 후보에만 조치를 저장할 수 있습니다."),
+
+    // Misplacement (오배치 조치)
+    MISPLACEMENT_SESSION_NOT_COMPLETED(HttpStatus.CONFLICT, "MISPLACE_001", "점검이 확정된 회차에서만 오배치 조치를 저장할 수 있습니다."),
+    MISPLACEMENT_NOT_TARGET(HttpStatus.CONFLICT, "MISPLACE_002", "오배치로 판정된 관측에만 조치를 저장할 수 있습니다."),
+    MISPLACEMENT_NO_EXPECTED_SHELF(HttpStatus.CONFLICT, "MISPLACE_003", "정상 배치 서가가 지정되지 않은 도서라 이동 완료로 저장할 수 없습니다."),
+    MISPLACEMENT_LOCATION_CHANGED(HttpStatus.CONFLICT, "MISPLACE_004", "도서의 현재 서가가 점검 때와 달라 이동 완료로 저장할 수 없습니다. 최근 점검 결과를 확인해 주세요.");
 
     private final HttpStatus status;
     private final String code;
