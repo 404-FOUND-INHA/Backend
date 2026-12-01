@@ -44,8 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>RELOCATED(정상 배치 서가로 이동 완료): 도서의 현재 서가(current_shelf)를 정상 배치 서가로 바꾼다. 이미 정상 배치
  *       서가에 있으면 그대로 두고, 현재 서가가 발견 서가도 정상 배치 서가도 아니면(이후 점검에서 다른 곳에서 확인됨 등)
  *       어느 쪽이 맞는지 알 수 없어 409 로 막는다.</li>
- *   <li>FALSE_DETECTION·HOLD: 도서를 바꾸지 않는다. 이동 완료였던 조치를 이것으로 바꾸면, 도서가 아직 이 조치로 옮긴
- *       서가에 있을 때만 옮기기 전 서가로 되돌린다.</li>
+ *   <li>FALSE_DETECTION·HOLD: 도서를 바꾸지 않는다. 이동 완료였던 조치를 이것으로 바꾸면, 옮긴 뒤 도서가 바뀌지 않았고
+ *       같은 도서의 다른 이동 완료 조치가 없을 때만 옮기기 전 서가로 되돌린다.</li>
  * </ul>
  * 조치와 도서 변경은 audit_log 에 남긴다(도서 변경은 점검 확정과 같은 키). 같은 도서의 조치는 도서 단위 Advisory Lock 으로
  * 직렬화하고, 다른 회차 확정과의 경합은 도서의 낙관적 락(version)이 막는다.
@@ -164,13 +164,16 @@ public class MisplacementDecisionService {
     /**
      * 이동 완료였던 조치를 바꾸면 옮기기 전 서가로 되돌린다. 단, 옮긴 뒤 도서가 한 번도 바뀌지 않았을 때만이다(version 비교).
      * 그 사이 다른 점검 확정이나 수정이 있었다면 위치가 같아 보여도 그 값이 더 최신이므로 되돌리지 않는다.
+     * 같은 도서의 다른 관측(다른 회차)이 이동 완료로 남아 있으면, 그 조치가 정상 배치 서가에 있다는 근거이므로 되돌리지 않는다.
      */
     private void undoRelocation(Book book, MisplacementDecision decision, Long userId) {
         if (!decision.hasMove()) {
             return;
         }
         if (Objects.equals(book.getVersion(), decision.getMovedBookVersion())
-                && Objects.equals(currentShelfId(book), decision.getMovedToShelfId())) {
+                && Objects.equals(currentShelfId(book), decision.getMovedToShelfId())
+                && !decisionRepository.existsByBookIdAndDecisionAndIdNot(
+                        book.getId(), MisplacementAction.RELOCATED, decision.getId())) {
             moveBook(book, decision.getMovedFromShelfId(), userId);
         }
         decision.clearMove();

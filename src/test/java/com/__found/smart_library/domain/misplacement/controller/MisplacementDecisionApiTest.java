@@ -150,6 +150,24 @@ class MisplacementDecisionApiTest {
     }
 
     @Test
+    @DisplayName("같은 도서의 다른 관측이 이동 완료로 남아 있으면, 한쪽 조치를 바꿔도 도서를 되돌리지 않는다")
+    void otherRelocatedDecisionForSameBook_keepsLocation() throws Exception {
+        Long bookId = book(homeShelf, foundShelf);
+        Long first = observation(sessionId, bookId, "MISPLACED");
+        Long laterSession = session("COMPLETED");
+        Long second = observation(laterSession, bookId, "MISPLACED");
+        decide(first, "RELOCATED", null, librarian()).andExpect(status().isOk());
+        decideIn(laterSession, second, "RELOCATED", null, librarian()).andExpect(status().isOk());
+
+        decide(first, "HOLD", null, librarian()).andExpect(status().isOk());
+        assertThat(currentShelf(bookId)).isEqualTo(homeShelf);
+
+        // 남은 이동 완료 조치를 바꿔도, 그 조치는 도서를 옮긴 적이 없으므로 위치는 그대로다.
+        decideIn(laterSession, second, "HOLD", null, librarian()).andExpect(status().isOk());
+        assertThat(currentShelf(bookId)).isEqualTo(homeShelf);
+    }
+
+    @Test
     @DisplayName("사서 검토로 오배치가 된 관측도 조치할 수 있고, 보류는 도서를 바꾸지 않는다")
     void reviewedMisplaced_hold() throws Exception {
         Long bookId = book(homeShelf, foundShelf);
