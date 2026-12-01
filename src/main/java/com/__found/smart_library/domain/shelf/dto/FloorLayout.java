@@ -9,6 +9,9 @@ public record FloorLayout(long id, String zone, int floorNo, long revision) {
 
     public record Create(@NotBlank @Size(max = 30) String zone, @NotNull @PositiveOrZero Integer floorNo) {}
 
+    public record Update(@NotBlank @Size(max = 30) String zone, @NotNull @PositiveOrZero Integer floorNo,
+                         @NotNull @PositiveOrZero Long revision) {}
+
     public record Change(@Positive Long id, @NotBlank @Size(max = 50) String shelfCode,
                          @NotNull @Valid ShelfPlacementRequest placement) {}
 

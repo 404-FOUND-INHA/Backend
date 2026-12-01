@@ -33,6 +33,19 @@ public class FloorLayoutController {
         return ApiResponse.ok(service.create(request));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('LIBRARIAN')")
+    public ApiResponse<FloorLayout> update(@PathVariable long id, @Valid @RequestBody FloorLayout.Update request) {
+        return ApiResponse.ok(service.update(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('LIBRARIAN')")
+    public void delete(@PathVariable long id, @RequestParam long revision) {
+        service.delete(id, revision);
+    }
+
     @PatchMapping("/{id}/layout")
     @PreAuthorize("hasRole('LIBRARIAN')")
     public ApiResponse<FloorLayout> save(@PathVariable long id, @Valid @RequestBody FloorLayout.Save request) {

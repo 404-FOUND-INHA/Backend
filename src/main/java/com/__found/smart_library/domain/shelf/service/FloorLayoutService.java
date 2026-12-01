@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,13 +46,43 @@ public class FloorLayoutService {
                 .stream().findFirst().orElseThrow(() -> new BusinessException(ErrorCode.FLOOR_DUPLICATED));
     }
 
-    @Transactional
-    public FloorLayout save(long id, FloorLayout.Save request) {
+    private FloorLayout lock(long id, long revision) {
         FloorLayout floor = jdbc.query("SELECT * FROM shelf_floor WHERE id = ? FOR UPDATE",
                 FloorLayoutService::read, id).stream().findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.FLOOR_NOT_FOUND));
-        if (floor.revision() != request.revision()) throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
+        if (floor.revision() != revision) throw new BusinessException(ErrorCode.CONCURRENT_UPDATE);
 
+        return floor;
+    }
+
+    @Transactional
+    public FloorLayout update(long id, FloorLayout.Update request) {
+        FloorLayout floor = lock(id, request.revision());
+        String zone = request.zone().trim();
+        try {
+            jdbc.update("UPDATE shelf_floor SET zone = ?, floor_no = ?, revision = revision + 1 WHERE id = ?",
+                    zone, request.floorNo(), id);
+        } catch (DuplicateKeyException duplicate) {
+            throw new BusinessException(ErrorCode.FLOOR_DUPLICATED);
+        }
+        jdbc.update("UPDATE shelf SET zone = ?, floor_no = ?, updated_at = CURRENT_TIMESTAMP WHERE zone = ? AND floor_no = ?",
+                zone, request.floorNo(), floor.zone(), floor.floorNo());
+        return new FloorLayout(id, zone, request.floorNo(), floor.revision() + 1);
+    }
+
+    @Transactional
+    public void delete(long id, long revision) {
+        FloorLayout floor = lock(id, revision);
+        jdbc.update("""
+                UPDATE shelf SET zone = NULL, floor_no = NULL, map_x = NULL, map_y = NULL, map_z = NULL,
+                    updated_at = CURRENT_TIMESTAMP WHERE zone = ? AND floor_no = ?
+                """, floor.zone(), floor.floorNo());
+        jdbc.update("DELETE FROM shelf_floor WHERE id = ?", id);
+    }
+
+    @Transactional
+    public FloorLayout save(long id, FloorLayout.Save request) {
+        FloorLayout floor = lock(id, request.revision());
         var codes = new HashSet<String>();
         for (var change : request.changes()) {
             var placement = change.placement();
