@@ -35,6 +35,7 @@ public class AuditLog {
     public static final String ENTITY_APP_USER = "APP_USER";
     public static final String ENTITY_SCAN_SESSION = "SCAN_SESSION";
     public static final String ENTITY_DISPOSAL_DECISION = "DISPOSAL_DECISION";
+    public static final String ENTITY_MISPLACEMENT_DECISION = "MISPLACEMENT_DECISION";
 
     public static final String ACTION_CREATE = "CREATE";
     public static final String ACTION_UPDATE = "UPDATE";
