@@ -29,6 +29,8 @@ public enum ErrorCode {
     ZONE_NOT_FOUND(HttpStatus.BAD_REQUEST, "USER_004", "사용 중인 서가가 없는 자료실입니다."),
 
     // Shelf
+    FLOOR_DUPLICATED(HttpStatus.CONFLICT, "FLOOR_001", "이미 등록된 자료실 층입니다."),
+    FLOOR_NOT_FOUND(HttpStatus.NOT_FOUND, "FLOOR_002", "등록된 층을 찾을 수 없습니다."),
     SHELF_NOT_FOUND(HttpStatus.NOT_FOUND, "SHELF_001", "서가를 찾을 수 없습니다."),
     SHELF_CODE_DUPLICATED(HttpStatus.CONFLICT, "SHELF_003", "이미 등록된 서가 코드입니다."),
     SHELF_MARKER_DUPLICATED(HttpStatus.CONFLICT, "SHELF_002", "이미 사용 중인 마커 ID입니다."),
