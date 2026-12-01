@@ -21,6 +21,11 @@ public class FloorLayoutController {
         return ApiResponse.ok(service.list());
     }
 
+    @GetMapping("/rooms")
+    public ApiResponse<List<FloorLayout.Room>> rooms() {
+        return ApiResponse.ok(service.rooms());
+    }
+
     @GetMapping("/{id}/layout")
     public ApiResponse<FloorLayout.Snapshot> layout(@PathVariable long id) {
         return ApiResponse.ok(service.layout(id));

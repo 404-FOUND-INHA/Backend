@@ -30,6 +30,32 @@ public class FloorLayoutService {
         return jdbc.query("SELECT * FROM shelf_floor ORDER BY zone, floor_no", FloorLayoutService::read);
     }
 
+    /** 등록된 빈 자료실과 층 미지정 서가도 포함한다. 점검 이력은 해당 자료실의 대상 서가를 기준으로 한다. */
+    public List<FloorLayout.Room> rooms() {
+        return jdbc.query("""
+                WITH rooms AS (
+                    SELECT zone, floor_no FROM shelf_floor
+                    UNION
+                    SELECT zone, floor_no FROM shelf WHERE zone IS NOT NULL AND trim(zone) <> ''
+                ), latest AS (
+                    SELECT DISTINCT ON (s.zone, s.floor_no)
+                        s.zone, s.floor_no, r.scan_session_id, r.finalized_at
+                    FROM shelf s
+                    JOIN scan_session_shelf t ON t.shelf_id = s.shelf_id
+                    JOIN scan_session r ON r.scan_session_id = t.scan_session_id
+                    WHERE r.status = 'COMPLETED' AND r.target_area = s.zone
+                    ORDER BY s.zone, s.floor_no, r.finalized_at DESC NULLS LAST, r.scan_session_id DESC
+                )
+                SELECT f.id, rooms.zone, rooms.floor_no, latest.scan_session_id
+                FROM rooms
+                LEFT JOIN shelf_floor f USING (zone, floor_no)
+                LEFT JOIN latest ON latest.zone = rooms.zone AND latest.floor_no IS NOT DISTINCT FROM rooms.floor_no
+                ORDER BY latest.finalized_at DESC NULLS LAST, latest.scan_session_id DESC NULLS LAST,
+                         rooms.zone, rooms.floor_no
+                """, (row, i) -> new FloorLayout.Room(row.getObject(1, Long.class), row.getString(2),
+                row.getObject(3, Integer.class), row.getObject(4, Long.class)));
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public FloorLayout.Snapshot layout(long id) {
         FloorLayout floor = jdbc.query("SELECT * FROM shelf_floor WHERE id = ?", FloorLayoutService::read, id)
@@ -39,11 +65,18 @@ public class FloorLayoutService {
 
     @Transactional
     public FloorLayout create(FloorLayout.Create request) {
-        return jdbc.query("""
+        FloorLayout floor = jdbc.query("""
                 INSERT INTO shelf_floor(zone, floor_no) VALUES (?, ?)
                 ON CONFLICT (zone, floor_no) DO NOTHING RETURNING *
                 """, FloorLayoutService::read, request.zone().trim(), request.floorNo())
                 .stream().findFirst().orElseThrow(() -> new BusinessException(ErrorCode.FLOOR_DUPLICATED));
+        if (request.changes() != null && !request.changes().isEmpty()) {
+            if (request.changes().stream().anyMatch(change -> change.id() != null)) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+            return applyChanges(floor, request.changes());
+        }
+        return floor;
     }
 
     private FloorLayout lock(long id, long revision) {
@@ -58,16 +91,20 @@ public class FloorLayoutService {
     @Transactional
     public FloorLayout update(long id, FloorLayout.Update request) {
         FloorLayout floor = lock(id, request.revision());
-        String zone = request.zone().trim();
+        return applyChanges(moveRoom(floor, request.zone().trim(), request.floorNo()), List.of());
+    }
+
+    private FloorLayout moveRoom(FloorLayout floor, String zone, int floorNo) {
+        if (zone.equals(floor.zone()) && floorNo == floor.floorNo()) return floor;
         try {
-            jdbc.update("UPDATE shelf_floor SET zone = ?, floor_no = ?, revision = revision + 1 WHERE id = ?",
-                    zone, request.floorNo(), id);
+            jdbc.update("UPDATE shelf_floor SET zone = ?, floor_no = ? WHERE id = ?",
+                    zone, floorNo, floor.id());
         } catch (DuplicateKeyException duplicate) {
             throw new BusinessException(ErrorCode.FLOOR_DUPLICATED);
         }
         jdbc.update("UPDATE shelf SET zone = ?, floor_no = ?, updated_at = CURRENT_TIMESTAMP WHERE zone = ? AND floor_no = ?",
-                zone, request.floorNo(), floor.zone(), floor.floorNo());
-        return new FloorLayout(id, zone, request.floorNo(), floor.revision() + 1);
+                zone, floorNo, floor.zone(), floor.floorNo());
+        return new FloorLayout(floor.id(), zone, floorNo, floor.revision());
     }
 
     @Transactional
@@ -83,8 +120,20 @@ public class FloorLayoutService {
     @Transactional
     public FloorLayout save(long id, FloorLayout.Save request) {
         FloorLayout floor = lock(id, request.revision());
+        if (request.zone() != null || request.floorNo() != null) {
+            if (request.zone() == null || request.zone().isBlank() || request.floorNo() == null) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+            floor = moveRoom(floor, request.zone().trim(), request.floorNo());
+        } else if (request.changes().isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        return applyChanges(floor, request.changes());
+    }
+
+    private FloorLayout applyChanges(FloorLayout floor, List<FloorLayout.Change> changes) {
         var codes = new HashSet<String>();
-        for (var change : request.changes()) {
+        for (var change : changes) {
             var placement = change.placement();
             String code = change.shelfCode().trim();
             if (!floor.zone().equals(placement.zone()) || !placement.floorNo().equals(floor.floorNo())
@@ -98,7 +147,7 @@ public class FloorLayoutService {
                 shelves.place(change.id(), placement);
             }
         }
-        jdbc.update("UPDATE shelf_floor SET revision = revision + 1 WHERE id = ?", id);
-        return new FloorLayout(id, floor.zone(), floor.floorNo(), floor.revision() + 1);
+        jdbc.update("UPDATE shelf_floor SET revision = revision + 1 WHERE id = ?", floor.id());
+        return new FloorLayout(floor.id(), floor.zone(), floor.floorNo(), floor.revision() + 1);
     }
 }

@@ -7,7 +7,10 @@ import java.util.List;
 public record FloorLayout(long id, String zone, int floorNo, long revision) {
     public record Snapshot(FloorLayout floor, List<ShelfResponse> shelves) {}
 
-    public record Create(@NotBlank @Size(max = 30) String zone, @NotNull @PositiveOrZero Integer floorNo) {}
+    public record Room(Long id, String zone, Integer floorNo, Long latestSessionId) {}
+
+    public record Create(@NotBlank @Size(max = 30) String zone, @NotNull @PositiveOrZero Integer floorNo,
+                         List<@NotNull @Valid Change> changes) {}
 
     public record Update(@NotBlank @Size(max = 30) String zone, @NotNull @PositiveOrZero Integer floorNo,
                          @NotNull @PositiveOrZero Long revision) {}
@@ -16,5 +19,6 @@ public record FloorLayout(long id, String zone, int floorNo, long revision) {
                          @NotNull @Valid ShelfPlacementRequest placement) {}
 
     public record Save(@NotNull @PositiveOrZero Long revision,
-                       @NotEmpty List<@NotNull @Valid Change> changes) {}
+                       @Size(max = 30) String zone, @PositiveOrZero Integer floorNo,
+                       @NotNull List<@NotNull @Valid Change> changes) {}
 }
