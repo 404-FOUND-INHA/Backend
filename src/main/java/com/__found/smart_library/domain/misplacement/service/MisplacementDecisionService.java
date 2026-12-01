@@ -112,9 +112,6 @@ public class MisplacementDecisionService {
         LocalDateTime now = LocalDateTime.now(clock);
 
         Map<String, Object> before = decision == null ? null : snapshot(decision);
-        // 이전 조치가 도서를 옮겼다면 옮긴 서가(그때의 정상 배치 서가). change() 가 덮어쓰기 전에 읽는다.
-        Long previousMovedTo = decision == null || decision.getMovedFromShelfId() == null
-                ? null : decision.getExpectedShelfId();
         if (decision == null) {
             decision = MisplacementDecision.create(observationId, sessionId, bookId, detectedShelfId,
                     request.decision(), memo, expectedShelfId, userId, now);
@@ -125,7 +122,7 @@ public class MisplacementDecisionService {
         if (request.decision() == MisplacementAction.RELOCATED) {
             relocate(book, decision, expectedShelfId, detectedShelfId, userId);
         } else {
-            undoRelocation(book, decision, previousMovedTo, userId);
+            undoRelocation(book, decision, userId);
         }
 
         if (before == null) {
@@ -143,7 +140,10 @@ public class MisplacementDecisionService {
         return response(decision);
     }
 
-    /** 이동 완료: 정상 배치 서가로 옮긴다. 이미 이 조치로 옮겼거나 정상 배치 서가에 있으면 그대로 둔다. */
+    /**
+     * 이동 완료: 정상 배치 서가로 옮긴다. 이미 정상 배치 서가에 있으면 그대로 두며, 이전에 이 조치로 옮긴 기록도 유지한다.
+     * 옮기면 실제 목적지와 옮긴 직후의 도서 version 을 기록해 두어 나중에 되돌릴 수 있는지 판단한다.
+     */
     private void relocate(Book book, MisplacementDecision decision, Long expectedShelfId, Long detectedShelfId,
                           Long userId) {
         if (expectedShelfId == null) {
@@ -157,21 +157,23 @@ public class MisplacementDecisionService {
             throw new BusinessException(ErrorCode.MISPLACEMENT_LOCATION_CHANGED);
         }
         moveBook(book, expectedShelfId, userId);
-        decision.recordMovedFrom(currentShelfId);
+        bookRepository.flush(); // version 을 올려 옮긴 직후 값을 읽는다.
+        decision.recordMove(currentShelfId, expectedShelfId, book.getVersion());
     }
 
-    /** 이동 완료였던 조치를 바꾸면, 도서가 아직 이 조치로 옮긴 서가에 있을 때만 옮기기 전 서가로 되돌린다. */
-    private void undoRelocation(Book book, MisplacementDecision decision, Long movedTo, Long userId) {
-        Long movedFrom = decision.getMovedFromShelfId();
-        if (movedFrom == null) {
+    /**
+     * 이동 완료였던 조치를 바꾸면 옮기기 전 서가로 되돌린다. 단, 옮긴 뒤 도서가 한 번도 바뀌지 않았을 때만이다(version 비교).
+     * 그 사이 다른 점검 확정이나 수정이 있었다면 위치가 같아 보여도 그 값이 더 최신이므로 되돌리지 않는다.
+     */
+    private void undoRelocation(Book book, MisplacementDecision decision, Long userId) {
+        if (!decision.hasMove()) {
             return;
         }
-        Long currentShelfId = currentShelfId(book);
-        // 다른 서가로 바뀐 뒤라면(다른 점검 확정 등) 그 값이 더 최신이므로 되돌리지 않는다.
-        if (Objects.equals(currentShelfId, movedTo)) {
-            moveBook(book, movedFrom, userId);
+        if (Objects.equals(book.getVersion(), decision.getMovedBookVersion())
+                && Objects.equals(currentShelfId(book), decision.getMovedToShelfId())) {
+            moveBook(book, decision.getMovedFromShelfId(), userId);
         }
-        decision.recordMovedFrom(null);
+        decision.clearMove();
     }
 
     private void moveBook(Book book, Long shelfId, Long userId) {
@@ -238,6 +240,7 @@ public class MisplacementDecisionService {
         map.put("memo", d.getMemo());
         map.put("expectedShelfId", d.getExpectedShelfId());
         map.put("movedFromShelfId", d.getMovedFromShelfId());
+        map.put("movedToShelfId", d.getMovedToShelfId());
         return map;
     }
 

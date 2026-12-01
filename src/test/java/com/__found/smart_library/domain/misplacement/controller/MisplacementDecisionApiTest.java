@@ -111,9 +111,40 @@ class MisplacementDecisionApiTest {
         Long bookId = book(homeShelf, foundShelf);
         Long observationId = observation(sessionId, bookId, "MISPLACED");
         decide(observationId, "RELOCATED", null, librarian()).andExpect(status().isOk());
-        jdbc.update("update book set current_shelf_id = ? where book_id = ?", other, bookId);
-        entityManager.clear(); // 같은 트랜잭션에 남은 도서 캐시 대신 바뀐 값을 읽게 한다(실제로는 요청마다 트랜잭션이 다르다).
+        moveBookElsewhere(bookId, other);
 
+        decide(observationId, "HOLD", null, librarian()).andExpect(status().isOk());
+        assertThat(currentShelf(bookId)).isEqualTo(other);
+    }
+
+    @Test
+    @DisplayName("이동 완료 뒤 다른 서가를 거쳐 다시 옮긴 서가로 돌아왔어도, 그 사이 바뀌었으면 되돌리지 않는다")
+    void changeFromRelocated_keepsLocationConfirmedAgain() throws Exception {
+        Long other = shelf("N1-01");
+        Long bookId = book(homeShelf, foundShelf);
+        Long observationId = observation(sessionId, bookId, "MISPLACED");
+        decide(observationId, "RELOCATED", null, librarian()).andExpect(status().isOk());
+        moveBookElsewhere(bookId, other);
+        moveBookElsewhere(bookId, homeShelf);
+
+        decide(observationId, "HOLD", null, librarian()).andExpect(status().isOk());
+        assertThat(currentShelf(bookId)).isEqualTo(homeShelf);
+    }
+
+    @Test
+    @DisplayName("이동 완료 뒤 정상 배치 서가가 바뀌어 메모만 고쳐도, 나중에 조치를 바꿀 때 새 위치를 덮어쓰지 않는다")
+    void memoOnlyUpdateAfterExpectedShelfChanged_keepsLocation() throws Exception {
+        Long other = shelf("N1-01");
+        Long bookId = book(homeShelf, foundShelf);
+        Long observationId = observation(sessionId, bookId, "MISPLACED");
+        decide(observationId, "RELOCATED", null, librarian()).andExpect(status().isOk());
+        jdbc.update("update book set expected_shelf_id = ?, current_shelf_id = ?, version = version + 1 "
+                + "where book_id = ?", other, other, bookId);
+        entityManager.clear();
+
+        decide(observationId, "RELOCATED", "메모 수정", librarian())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.expectedShelf.shelfId").value(other));
         decide(observationId, "HOLD", null, librarian()).andExpect(status().isOk());
         assertThat(currentShelf(bookId)).isEqualTo(other);
     }
@@ -241,6 +272,12 @@ class MisplacementDecisionApiTest {
         jdbc.update("insert into review (observation_id, final_book_id, final_status, review_action, reviewer_id, "
                 + "reviewed_at) values (?, ?, ?, 'IDENTIFY_BOOK', ?, now())", observationId, bookId, finalStatus,
                 userId);
+    }
+
+    /** 다른 점검 확정·수정으로 도서 위치가 바뀐 상황(도서 version 도 오른다). */
+    private void moveBookElsewhere(Long bookId, Long shelfId) {
+        jdbc.update("update book set current_shelf_id = ?, version = version + 1 where book_id = ?", shelfId, bookId);
+        entityManager.clear(); // 같은 트랜잭션에 남은 도서 캐시 대신 바뀐 값을 읽게 한다(실제로는 요청마다 트랜잭션이 다르다).
     }
 
     private Long currentShelf(Long bookId) {

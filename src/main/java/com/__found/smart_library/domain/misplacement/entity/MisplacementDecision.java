@@ -49,8 +49,14 @@ public class MisplacementDecision extends BaseEntity {
 
     private Long expectedShelfId;
 
-    /** 이동 완료로 도서의 현재 서가를 바꿨다면 바꾸기 전 서가. 도서를 옮기지 않았으면 null. */
+    /** 이 조치가 도서의 현재 서가를 바꿨다면 바꾸기 전 서가. 도서를 옮기지 않았거나 되돌렸으면 null(아래 두 값도 같다). */
     private Long movedFromShelfId;
+
+    /** 이 조치가 도서를 옮긴 서가. 지금의 정상 배치 서가(expectedShelfId)와 다를 수 있다. */
+    private Long movedToShelfId;
+
+    /** 옮긴 직후 도서의 version. 그 뒤 도서가 바뀌지 않았을 때만 되돌린다. */
+    private Long movedBookVersion;
 
     @Column(nullable = false)
     private Long decidedBy;
@@ -88,8 +94,19 @@ public class MisplacementDecision extends BaseEntity {
         this.decidedAt = now;
     }
 
-    /** 이 조치로 도서의 현재 서가를 바꿨음을 기록한다(바꾸기 전 서가). null 이면 옮긴 기록을 지운다. */
-    public void recordMovedFrom(Long shelfId) {
-        this.movedFromShelfId = shelfId;
+    /** 이 조치로 도서를 옮겼음을 기록한다. */
+    public void recordMove(Long fromShelfId, Long toShelfId, Long bookVersion) {
+        this.movedFromShelfId = fromShelfId;
+        this.movedToShelfId = toShelfId;
+        this.movedBookVersion = bookVersion;
+    }
+
+    /** 옮긴 기록을 지운다(되돌렸거나, 이후 바뀐 위치를 존중해 되돌리지 않기로 한 경우). */
+    public void clearMove() {
+        recordMove(null, null, null);
+    }
+
+    public boolean hasMove() {
+        return movedFromShelfId != null;
     }
 }

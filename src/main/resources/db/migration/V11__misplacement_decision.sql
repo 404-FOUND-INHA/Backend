@@ -9,6 +9,8 @@ CREATE TABLE misplacement_decision (
   detected_shelf_id BIGINT        NOT NULL,
   expected_shelf_id BIGINT        NULL,
   moved_from_shelf_id BIGINT      NULL,
+  moved_to_shelf_id BIGINT        NULL,
+  moved_book_version BIGINT       NULL,
   decided_by        BIGINT        NOT NULL,
   decided_at        TIMESTAMP     NOT NULL,
   version           BIGINT        NOT NULL DEFAULT 0,
@@ -23,6 +25,7 @@ CREATE TABLE misplacement_decision (
   CONSTRAINT fk_misplacement_detected_shelf FOREIGN KEY (detected_shelf_id) REFERENCES shelf (shelf_id),
   CONSTRAINT fk_misplacement_expected_shelf FOREIGN KEY (expected_shelf_id) REFERENCES shelf (shelf_id),
   CONSTRAINT fk_misplacement_moved_from     FOREIGN KEY (moved_from_shelf_id) REFERENCES shelf (shelf_id),
+  CONSTRAINT fk_misplacement_moved_to       FOREIGN KEY (moved_to_shelf_id)   REFERENCES shelf (shelf_id),
   CONSTRAINT fk_misplacement_user           FOREIGN KEY (decided_by)        REFERENCES app_user (user_id)
 );
 CREATE INDEX idx_misplacement_decision_session ON misplacement_decision (scan_session_id, detected_shelf_id);
@@ -37,6 +40,8 @@ COMMENT ON COLUMN misplacement_decision.memo IS '검토 메모';
 COMMENT ON COLUMN misplacement_decision.detected_shelf_id IS '도서를 발견한 서가(관측 서가)';
 COMMENT ON COLUMN misplacement_decision.expected_shelf_id IS '조치할 때 도서의 정상 배치 서가';
 COMMENT ON COLUMN misplacement_decision.moved_from_shelf_id IS '이동 완료로 도서의 현재 서가를 바꿨을 때 바꾸기 전 서가(다른 조치로 바꾸면 되돌리는 데 쓴다)';
+COMMENT ON COLUMN misplacement_decision.moved_to_shelf_id IS '이동 완료로 도서를 옮긴 서가(옮길 때의 정상 배치 서가)';
+COMMENT ON COLUMN misplacement_decision.moved_book_version IS '옮긴 직후 도서의 version. 되돌릴 때 이후 도서가 바뀌지 않았는지 확인한다';
 COMMENT ON COLUMN misplacement_decision.decided_by IS '마지막으로 조치한 사서';
 COMMENT ON COLUMN misplacement_decision.decided_at IS '마지막 조치 시각';
 COMMENT ON COLUMN misplacement_decision.version IS '동시 수정 감지용 버전';
