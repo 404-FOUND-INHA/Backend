@@ -1,6 +1,7 @@
 package com.__found.smart_library.domain.evaluation.jev;
 
 import com.__found.smart_library.global.response.ApiResponse;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRunService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,11 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class JevEvaluationController {
 
     private final JevEvaluationService jevEvaluationService;
+    private final EvaluationRunService evaluationRunService;
 
     /** 점검이 확정(COMPLETED)된 회차의 도서를 JEV 에 평가시킨다. 이미 평가된 도서는 건너뛰므로 다시 호출해도 안전하다. */
     @PostMapping("/jev-evaluations")
     @PreAuthorize("hasRole('LIBRARIAN')")
     public ApiResponse<JevEvaluationResponse> evaluate(@PathVariable Long sessionId) {
+        evaluationRunService.assertNoActiveRun(sessionId);   // 자동(비동기) 평가가 진행 중이면 중복 호출하지 않는다
         return ApiResponse.ok(jevEvaluationService.evaluateSession(sessionId));
     }
 }

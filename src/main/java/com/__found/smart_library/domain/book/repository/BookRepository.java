@@ -24,6 +24,11 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
     @EntityGraph(attributePaths = {"expectedShelf", "currentShelf"})
     Optional<Book> findById(Long id);
 
+    /** 주어진 도서 중 해당 생애 상태인 도서 ID. */
+    @Query("select b.id from Book b where b.id in :ids and b.lifecycleStatus = :status")
+    List<Long> findIdsByLifecycleStatus(@Param("ids") Collection<Long> ids,
+                                        @Param("status") com.__found.smart_library.domain.book.entity.LifecycleStatus status);
+
     boolean existsByRegistrationNo(String registrationNo);
 
     long countByCurrentShelfId(Long shelfId);

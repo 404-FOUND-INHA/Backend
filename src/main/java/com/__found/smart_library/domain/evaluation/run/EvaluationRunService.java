@@ -1,0 +1,149 @@
+package com.__found.smart_library.domain.evaluation.run;
+
+import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
+import com.__found.smart_library.domain.evaluation.jev.JevEvaluationService;
+import com.__found.smart_library.domain.evaluation.jev.JevProperties;
+import com.__found.smart_library.domain.evaluation.repository.BookEvaluationRepository;
+import com.__found.smart_library.domain.evaluation.service.SessionBookResolver;
+import com.__found.smart_library.domain.scan.entity.ScanSession;
+import com.__found.smart_library.domain.scan.entity.ScanSessionStatus;
+import com.__found.smart_library.domain.scan.repository.ScanSessionRepository;
+import com.__found.smart_library.global.exception.BusinessException;
+import com.__found.smart_library.global.exception.ErrorCode;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/**
+ * 회차 가치평가의 등록·재시도·상태 조회. 실제 실행은 {@link EvaluationRunExecutor} 가 별도 스레드에서 한다.
+ *
+ * <p>회차 확정 트랜잭션 안에서 PENDING 실행을 같이 저장하므로, 확정이 커밋되면 평가 작업도 반드시 기록되어 누락되지 않는다.
+ * 실행은 커밋 이후에 시작한다. 한 회차의 진행 중 실행은 DB 유니크 인덱스로 하나만 허용한다.
+ */
+@Slf4j
+@Service
+public class EvaluationRunService {
+
+    private static final Set<EvaluationRunStatus> ACTIVE = EnumSet.of(EvaluationRunStatus.PENDING, EvaluationRunStatus.RUNNING);
+
+    private final EvaluationRunRepository runRepository;
+    private final EvaluationRunProgress progress;
+    private final EvaluationRunExecutor executor;
+    private final ScanSessionRepository scanSessionRepository;
+    private final SessionBookResolver sessionBookResolver;
+    private final BookEvaluationRepository evaluationRepository;
+    private final JevEvaluationService jevService;
+    private final JevProperties jevProperties;
+    private final Clock clock;
+    private final boolean autoStart;
+
+    public EvaluationRunService(EvaluationRunRepository runRepository, EvaluationRunProgress progress,
+                                EvaluationRunExecutor executor, ScanSessionRepository scanSessionRepository,
+                                SessionBookResolver sessionBookResolver, BookEvaluationRepository evaluationRepository,
+                                JevEvaluationService jevService, JevProperties jevProperties, Clock clock,
+                                @Value("${app.evaluation.auto-start:true}") boolean autoStart) {
+        this.runRepository = runRepository;
+        this.progress = progress;
+        this.executor = executor;
+        this.scanSessionRepository = scanSessionRepository;
+        this.sessionBookResolver = sessionBookResolver;
+        this.evaluationRepository = evaluationRepository;
+        this.jevService = jevService;
+        this.jevProperties = jevProperties;
+        this.clock = clock;
+        this.autoStart = autoStart;
+    }
+
+    /** 회차 확정 트랜잭션 안에서 부른다. 평가 실행을 PENDING 으로 저장하고, 확정이 커밋된 뒤에 비동기로 시작한다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registerOnFinalize(Long sessionId, Long userId) {
+        if (!autoStart) {
+            return;
+        }
+        EvaluationRun run = runRepository.saveAndFlush(EvaluationRun.pending(sessionId, userId));
+        startAfterCommit(run.getId());
+    }
+
+    /**
+     * 평가를 다시 실행한다(사서). 확정된 회차의 FAILED·PARTIALLY_FAILED 실행을 재시도하거나, 자동 평가 도입 이전에 확정되어
+     * 실행 이력이 없는 회차를 처음 평가한다. JEV 결과가 있는 도서는 다시 호출하지 않는다.
+     */
+    @Transactional
+    public EvaluationStatusResponse retry(Long sessionId, Long userId) {
+        ScanSession session = scanSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
+        if (session.getStatus() != ScanSessionStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.EVALUATION_SESSION_NOT_COMPLETED);
+        }
+        EvaluationRun latest = runRepository.findFirstByScanSessionIdOrderByIdDesc(sessionId).orElse(null);
+        if (latest != null && latest.getStatus().isActive()) {
+            throw new BusinessException(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
+        }
+        if (latest != null && latest.getStatus() == EvaluationRunStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.EVALUATION_ALREADY_COMPLETED);
+        }
+        if (jevService.isRunning(sessionId)) {
+            throw new BusinessException(ErrorCode.JEV_EVALUATION_IN_PROGRESS);
+        }
+        if (!jevProperties.enabled() && needsJev(sessionId)) {
+            throw new BusinessException(ErrorCode.JEV_NOT_CONFIGURED);
+        }
+        EvaluationRun run;
+        try {
+            run = runRepository.saveAndFlush(EvaluationRun.pending(sessionId, userId));
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
+        }
+        startAfterCommit(run.getId());
+        return EvaluationStatusResponse.of(session.getStatus(), run);
+    }
+
+    /** 가장 최근 실행의 상태. 조회만 하며 외부 호출은 하지 않는다. */
+    @Transactional(readOnly = true)
+    public EvaluationStatusResponse getStatus(Long sessionId) {
+        ScanSession session = scanSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
+        return runRepository.findFirstByScanSessionIdOrderByIdDesc(sessionId)
+                .map(run -> EvaluationStatusResponse.of(session.getStatus(), run))
+                .orElseGet(() -> EvaluationStatusResponse.notStarted(sessionId, session.getStatus()));
+    }
+
+    /** 비동기 평가가 진행 중이면 기존 동기 평가 API 를 막는다(같은 도서를 두 번 평가하지 않도록). */
+    @Transactional(readOnly = true)
+    public void assertNoActiveRun(Long sessionId) {
+        if (runRepository.existsByScanSessionIdAndStatusIn(sessionId, ACTIVE)) {
+            throw new BusinessException(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
+        }
+    }
+
+    private boolean needsJev(Long sessionId) {
+        Set<Long> bookIds = sessionBookResolver.findConfirmedBookIds(sessionId);
+        return !bookIds.isEmpty() && evaluationRepository
+                .findEvaluatedBookIds(sessionId, EvaluationType.JEV, bookIds).size() < bookIds.size();
+    }
+
+    private void startAfterCommit(Long runId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    executor.execute(runId);
+                } catch (RuntimeException e) {
+                    log.error("가치평가 실행을 시작하지 못했습니다 runId={}", runId, e);
+                    progress.update(runId, r -> r.fail("평가 작업을 시작하지 못했습니다. 재시도해 주세요.", null,
+                            LocalDateTime.now(clock)));
+                }
+            }
+        });
+    }
+}

@@ -36,6 +36,8 @@ app:
     # 쉼표로 구분한 허용 origin. 비어 있으면 모두 거부 (.env 의 CORS_ALLOWED_ORIGINS)
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   evaluation:
+    # 회차 확정 후 가치평가(JEV -> 종합)를 자동으로 비동기 실행한다. false 면 확정해도 평가를 시작하지 않는다(재시도 API 로만 실행).
+    auto-start: ${EVALUATION_AUTO_START:true}
     # Backend 평가 지표(수요성·물리적 상태·중복성) 점수 규칙. 평가표가 확정되기 전의 임시 기준이며, 아래 값은 기본값이다.
     # 점수는 0~100 이고 높을수록 폐기 검토 필요도가 높다. 값을 바꿀 때만 주석을 풀어 쓴다.
     # metrics:

@@ -2,6 +2,7 @@ package com.__found.smart_library.domain.evaluation.composite;
 
 import com.__found.smart_library.global.response.ApiResponse;
 import com.__found.smart_library.global.security.AuthClaims;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRunService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class CompositeEvaluationController {
 
     private final CompositeEvaluationService compositeEvaluationService;
+    private final EvaluationRunService evaluationRunService;
 
     /**
      * 점검이 확정(COMPLETED)된 회차의 도서마다 종합 점수와 폐기 검토 후보 여부를 계산해 저장한다. 다시 실행하면
@@ -28,6 +30,7 @@ public class CompositeEvaluationController {
     @PreAuthorize("hasRole('LIBRARIAN')")
     public ApiResponse<CompositeEvaluationResponse> evaluate(@PathVariable Long sessionId,
                                                              @AuthenticationPrincipal Jwt jwt) {
+        evaluationRunService.assertNoActiveRun(sessionId);   // 자동(비동기) 평가가 진행 중이면 겹쳐 실행하지 않는다
         return ApiResponse.ok(compositeEvaluationService.evaluateSession(sessionId, AuthClaims.userId(jwt)));
     }
 }
