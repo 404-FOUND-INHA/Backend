@@ -52,7 +52,58 @@ public class JevEvaluationService {
     /** 지금 JEV 평가를 진행 중인 회차. */
     private final Set<Long> runningSessions = ConcurrentHashMap.newKeySet();
 
+    /** 도서별 진행을 알리는 수신자(비동기 평가의 진행 권수 기록용). */
+    public interface ProgressListener {
+        ProgressListener NOOP = new ProgressListener() { };
+
+        /** 평가 대상 전체 수와 그중 이미 JEV 결과가 있어 호출하지 않는 도서 수. */
+        default void onTargets(int total, int alreadyEvaluated) {
+        }
+
+        default void onSucceeded(Long bookId) {
+        }
+
+        default void onFailed(Long bookId, String reason) {
+        }
+    }
+
+    /** 이 서버에서 이 회차의 JEV 평가가 진행 중인지. */
+    public boolean isRunning(Long sessionId) {
+        return runningSessions.contains(sessionId);
+    }
+
     public JevEvaluationResponse evaluateSession(Long sessionId) {
+        return evaluateSession(sessionId, ProgressListener.NOOP);
+    }
+
+    public JevEvaluationResponse evaluateSession(Long sessionId, ProgressListener listener) {
+        validate(sessionId);
+        if (!runningSessions.add(sessionId)) {
+            throw new BusinessException(ErrorCode.JEV_EVALUATION_IN_PROGRESS);
+        }
+        try {
+            return evaluateBooks(sessionId, listener);
+        } finally {
+            runningSessions.remove(sessionId);
+        }
+    }
+
+    /** 진행 중 표시를 먼저 선점한다. 이미 진행 중이면 false. 선점했으면 {@link #evaluateClaimed} 후 {@link #release} 로 반드시 해제한다. */
+    public boolean tryClaim(Long sessionId) {
+        return runningSessions.add(sessionId);
+    }
+
+    public void release(Long sessionId) {
+        runningSessions.remove(sessionId);
+    }
+
+    /** {@link #tryClaim} 으로 이미 선점한 회차를 평가한다(해제는 호출한 쪽 책임). */
+    public JevEvaluationResponse evaluateClaimed(Long sessionId) {
+        validate(sessionId);
+        return evaluateBooks(sessionId, ProgressListener.NOOP);
+    }
+
+    private void validate(Long sessionId) {
         if (!properties.enabled()) {
             throw new BusinessException(ErrorCode.JEV_NOT_CONFIGURED);
         }
@@ -61,20 +112,12 @@ public class JevEvaluationService {
         if (session.getStatus() != ScanSessionStatus.COMPLETED) {
             throw new BusinessException(ErrorCode.JEV_SESSION_NOT_COMPLETED);
         }
-
-        if (!runningSessions.add(sessionId)) {
-            throw new BusinessException(ErrorCode.JEV_EVALUATION_IN_PROGRESS);
-        }
-        try {
-            return evaluateBooks(sessionId);
-        } finally {
-            runningSessions.remove(sessionId);
-        }
     }
 
-    private JevEvaluationResponse evaluateBooks(Long sessionId) {
+    private JevEvaluationResponse evaluateBooks(Long sessionId, ProgressListener listener) {
         Set<Long> bookIds = sessionBookResolver.findConfirmedBookIds(sessionId);
         if (bookIds.isEmpty()) {
+            listener.onTargets(0, 0);
             return new JevEvaluationResponse(0, 0, 0, List.of());
         }
 
@@ -85,6 +128,7 @@ public class JevEvaluationService {
                 .sorted(Comparator.comparing(Book::getId))
                 .toList();
 
+        listener.onTargets(bookIds.size(), alreadyEvaluated.size());
         int succeeded = 0;
         int skipped = alreadyEvaluated.size();
         List<JevEvaluationResponse.Failure> failed = new ArrayList<>();
@@ -94,11 +138,14 @@ public class JevEvaluationService {
                 List<JevCriterionResult> results = resultMapper.map(response);
                 writer.save(sessionId, book.getId(), response.model(), results);
                 succeeded++;
+                listener.onSucceeded(book.getId());
             } catch (DataIntegrityViolationException e) {
                 skipped++;   // 다른 서버가 먼저 같은 도서의 결과를 저장했다(서버가 한 대면 일어나지 않는다).
+                listener.onSucceeded(book.getId());
             } catch (JevCallException | JevInvalidResponseException e) {
                 log.warn("JEV 평가 실패 sessionId={} bookId={}: {}", sessionId, book.getId(), e.getMessage());
                 failed.add(new JevEvaluationResponse.Failure(book.getId(), e.getMessage()));
+                listener.onFailed(book.getId(), e.getMessage());
             }
         }
         return new JevEvaluationResponse(bookIds.size(), succeeded, skipped, failed);

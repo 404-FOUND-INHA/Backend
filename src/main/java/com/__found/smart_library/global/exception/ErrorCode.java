@@ -75,9 +75,13 @@ public enum ErrorCode {
     JEV_EVALUATION_IN_PROGRESS(HttpStatus.CONFLICT, "EVAL_004", "이 회차의 JEV 평가가 이미 진행 중입니다. 끝난 뒤 다시 요청해 주세요."),
     EVALUATION_SESSION_NOT_COMPLETED(HttpStatus.CONFLICT, "EVAL_005", "점검이 확정된 회차만 종합 평가를 실행할 수 있습니다."),
     EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "EVAL_006", "종합 평가 결과를 찾을 수 없습니다. 종합 평가를 먼저 실행해 주세요."),
+    EVALUATION_RUN_IN_PROGRESS(HttpStatus.CONFLICT, "EVAL_007", "이 회차의 가치평가가 이미 진행 중입니다. 끝난 뒤 다시 요청해 주세요."),
+    EVALUATION_ALREADY_COMPLETED(HttpStatus.CONFLICT, "EVAL_008", "이 회차의 가치평가는 이미 완료되었습니다."),
+    EVALUATION_LOCKED_BY_DISPOSAL(HttpStatus.CONFLICT, "EVAL_009", "폐기 조치가 저장된 회차는 평가를 다시 실행할 수 없습니다."),
 
     // Disposal (폐기 조치)
     DISPOSAL_NOT_CANDIDATE(HttpStatus.CONFLICT, "DISPOSAL_001", "폐기 검토 후보에만 조치를 저장할 수 있습니다."),
+    DISPOSAL_EVALUATION_NOT_COMPLETED(HttpStatus.CONFLICT, "DISPOSAL_002", "가치평가가 완료된 회차에서만 폐기 조치를 저장할 수 있습니다."),
 
     // Misplacement (오배치 조치)
     MISPLACEMENT_SESSION_NOT_OPEN(HttpStatus.CONFLICT, "MISPLACE_001", "검토 중(REVIEW)인 회차에서만 오배치 조치를 저장할 수 있습니다."),

@@ -40,7 +40,9 @@ import tools.jackson.databind.ObjectMapper;
  */
 @ExtendWith(DeleteTestEnvironment.Condition.class)
 @ContextConfiguration(initializers = DeleteTestEnvironment.Initializer.class)
-@SpringBootTest(properties = "app.vision.api-key=" + ScanSessionDeleteTestSupport.API_KEY)
+// 실제 커밋으로 회차를 확정하므로 자동 가치평가(비동기)가 정리 중인 데이터와 경합하지 않게 끈다.
+@SpringBootTest(properties = {"app.vision.api-key=" + ScanSessionDeleteTestSupport.API_KEY,
+        "app.evaluation.auto-start=false"})
 @AutoConfigureMockMvc
 abstract class ScanSessionDeleteTestSupport {
 
@@ -98,6 +100,7 @@ abstract class ScanSessionDeleteTestSupport {
         jdbc.update("delete from work_task where instruction like ?", z);
         jdbc.update("delete from book_condition_report where book_id in (" + books + ")", z);
         jdbc.update("delete from loan where book_id in (" + books + ")", z);
+        jdbc.update("delete from evaluation_run where scan_session_id in (" + sessions + ")", z);
         jdbc.update("delete from scan_session_assignee where scan_session_id in (" + sessions + ")", z);
         jdbc.update("delete from review where observation_id in (select observation_id from book_observation "
                 + "where scan_session_id in (" + sessions + "))", z);
@@ -108,6 +111,7 @@ abstract class ScanSessionDeleteTestSupport {
         jdbc.update("delete from scan_session where target_area like ?", z);
         // 자료실이 없는 회차(target_area null)는 prefix 로 찾을 수 없어 추적한 ID 로 지운다.
         for (Long id : sessionIds) {
+            jdbc.update("delete from evaluation_run where scan_session_id = ?", id);
             jdbc.update("delete from scan_session_shelf where scan_session_id = ?", id);
             jdbc.update("delete from scan_session where scan_session_id = ?", id);
         }

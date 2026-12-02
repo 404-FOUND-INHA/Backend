@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * prefix 로 만든 데이터만 지운다.
  */
 @SpringBootTest
+@org.springframework.test.context.TestPropertySource(properties = "app.evaluation.auto-start=false")   // 실제 커밋 테스트라 평가가 외부 JEV 를 호출하지 않게 한다
 @AutoConfigureMockMvc
 class ScanFinalizeConcurrencyTest {
 

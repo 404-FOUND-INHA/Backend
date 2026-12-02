@@ -5,6 +5,7 @@ import com.__found.smart_library.domain.audit.repository.AuditLogRepository;
 import com.__found.smart_library.domain.book.entity.Book;
 import com.__found.smart_library.domain.book.entity.LifecycleStatus;
 import com.__found.smart_library.domain.book.repository.BookRepository;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRunService;
 import com.__found.smart_library.domain.misplacement.repository.MisplacementTarget;
 import com.__found.smart_library.domain.misplacement.repository.MisplacementTargetRepository;
 import com.__found.smart_library.domain.missing.service.MissingCandidateGenerator;
@@ -55,6 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
  * </ul>
  * 바뀐 도서마다 audit_log 에 변경 필드만 남긴다(도서 이력 API 에 그대로 보인다).
  *
+ * <p>확정이 커밋되면 가치평가(JEV -> 종합)가 자동으로 비동기 실행된다. 평가 작업은 이 트랜잭션에서 함께 기록한다.
+ *
  * <p>검토와 같은 회차 락을 잡아, 확정 도중에 검토가 바뀌거나 확정이 두 번 실행되는 일이 없다.
  */
 @Service
@@ -77,6 +80,7 @@ public class ScanFinalizationService {
     private final AuditLogRepository auditLogRepository;
     private final MissingCandidateGenerator missingCandidateGenerator;
     private final MisplacementTargetRepository misplacementTargetRepository;
+    private final EvaluationRunService evaluationRunService;
     private final PostgresAdvisoryLock advisoryLock;
     private final Clock clock;
 
@@ -112,6 +116,8 @@ public class ScanFinalizationService {
         LocalDateTime now = LocalDateTime.now(clock);
         session.finalizeBy(userId, now);
         long missingCandidates = missingCandidateGenerator.generate(session, shelfByBook.keySet(), now);
+        // 가치평가 실행을 확정과 같은 트랜잭션에 기록한다. 평가 자체는 커밋 이후 비동기로 시작하며 실패해도 확정에 영향이 없다.
+        evaluationRunService.registerOnFinalize(sessionId, userId);
 
         long unidentified = 0;
         long excluded = 0;
