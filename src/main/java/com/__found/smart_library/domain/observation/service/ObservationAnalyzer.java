@@ -24,7 +24,7 @@ public class ObservationAnalyzer {
     private final ObjectProvider<CallNumberParser> parserProvider;
     private final BookMatcher bookMatcher;
 
-    /** 결과는 입력과 같은 순서다. 기존 라벨 요청은 일괄 매칭한다. */
+    /** 서가별 입력 순서는 왼쪽부터의 detectedOrder이며 결과도 같은 순서다. 기존 라벨 요청은 일괄 매칭한다. */
     public List<ObservationAnalysis> analyze(List<AnalysisInput> inputs) {
         CallNumberParser parser = parserProvider.getIfAvailable();
         if (parser == null && (inputs.isEmpty() || inputs.stream().anyMatch(input -> input.ocrText() == null))) {
@@ -59,6 +59,7 @@ public class ObservationAnalyzer {
         }
 
         markDuplicates(results);
+        ShelfOrderCheck.apply(inputs, results);
         return List.of(results);
     }
 
@@ -113,7 +114,8 @@ public class ObservationAnalyzer {
             for (int i : indexes) {
                 // 제적 도서는 더 중요한 사유이므로 유지한다.
                 if (results[i].reason() != ObservationStatusReason.DISPOSED_BOOK) {
-                    results[i] = results[i].asDuplicate();
+                    results[i] = results[i].withJudgement(ObservationAnalysisStatus.REVIEW_REQUIRED,
+                            ObservationStatusReason.DUPLICATE_OBSERVATION);
                 }
             }
         }

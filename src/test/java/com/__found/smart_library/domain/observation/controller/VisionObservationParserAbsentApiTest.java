@@ -1,11 +1,15 @@
 package com.__found.smart_library.domain.observation.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MvcResult;
 
 class VisionObservationParserAbsentApiTest extends VisionReceiveTestSupport {
@@ -53,12 +57,16 @@ class VisionObservationParserAbsentApiTest extends VisionReceiveTestSupport {
         assertThat(snapshot(fx.sessionId())).isEqualTo(before);
     }
 
-    @Test
-    void rawTextResolvesPartialCopyAndChecksReplayEvidence() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rawTextResolvesPartialCopyAndChecksReplayEvidence(boolean inlineCopy) throws Exception {
         Fixture fx = fixture(1);
         Long shelfId = fx.shelfIds().get(0);
         Long original = book("K", null, shelfId, "NORMAL");
-        Long copy = book("K", "c.2", shelfId, "NORMAL");
+        Long copy = book("K", inlineCopy ? null : "c.2", shelfId, "NORMAL");
+        if (inlineCopy) {
+            jdbc.update("update book set call_number_raw = call_number_raw || ' c.2' where book_id = ?", copy);
+        }
         String text = cls("K") + " " + sym("K");
         var partial = new HashMap<String, Object>(Map.of("detectedOrder", 2, "ocrText", text, "partialCopyMark", ".2"));
         var request = body(fx.sessionId(), shelf(fx.shelfCodes().get(0),
@@ -96,13 +104,75 @@ class VisionObservationParserAbsentApiTest extends VisionReceiveTestSupport {
     }
 
     @Test
-    void rawTextBreaksRemainingTiesByBookId() throws Exception {
+    void fullCopyNumberDistinguishesAnOtherwiseMatchingPrefix() throws Exception {
+        Fixture fx = fixture(1);
+        Long shelfId = fx.shelfIds().get(0);
+        book("P", "c.20", shelfId, "NORMAL");
+        Long copyTwo = book("P", "c.2", shelfId, "NORMAL");
+        String text = cls("P") + " " + sym("P") + " c.2";
+        var request = body(fx.sessionId(), shelf(fx.shelfCodes().get(0), Map.of("detectedOrder", 1, "ocrText", text)));
+        assertThat(status(send(request))).isEqualTo(201);
+        assertThat(observations(fx.sessionId()).get(0).get("book_id")).isEqualTo(copyTwo);
+    }
+
+    @Test
+    void rawTextKeepsUnresolvedTiesForReview() throws Exception {
         Fixture fx = fixture(1);
         Long first = book("T", "c.2", fx.shelfIds().get(0), "NORMAL");
-        book("T", "c.3", fx.shelfIds().get(0), "NORMAL");
+        Long second = book("T", "c.3", fx.shelfIds().get(0), "NORMAL");
         var request = body(fx.sessionId(), shelf(fx.shelfCodes().get(0),
                 Map.of("detectedOrder", 1, "ocrText", cls("T") + sym("T"))));
         assertThat(status(send(request))).isEqualTo(201);
-        assertThat(observations(fx.sessionId()).get(0).get("book_id")).isEqualTo(first);
+        var row = observations(fx.sessionId()).get(0);
+        assertThat(row.get("book_id")).isNull();
+        assertThat(row.get("analysis_status")).isEqualTo("REVIEW_REQUIRED");
+        assertThat(row.get("status_reason")).isEqualTo("AMBIGUOUS_MATCH");
+        var candidates = jdbc.queryForList("select book_id, match_reason from observation_match_candidate "
+                + "where observation_id = ? order by candidate_rank", row.get("observation_id"));
+        assertThat(candidates).extracting(c -> c.get("book_id")).containsExactly(first, second);
+        assertThat(candidates).extracting(c -> c.get("match_reason")).containsOnlyNulls();
+    }
+
+    @Test
+    void orderCheckUsesDetectedOrderPerShelfAndSurvivesReplay() throws Exception {
+        Fixture fx = fixture(2);
+        Long firstShelf = fx.shelfIds().get(0);
+        Long secondShelf = fx.shelfIds().get(1);
+        for (String key : new String[]{"A", "B", "C", "D", "E", "F"}) {
+            book(key, null, firstShelf, "NORMAL");
+        }
+        book("X", null, secondShelf, "NORMAL");
+        book("0", null, secondShelf, "NORMAL");
+        // 첫 서가에서 E는 누락, D는 B와 C 앞에 있고, X는 다른 서가 소속이다.
+        var request = body(fx.sessionId(), shelf(fx.shelfCodes().get(0),
+                spine(9, "F"), spine(4, "D"), spine(1, "A"), spine(5, "X"),
+                spine(7, "B"), spine(8, "C"), Map.of("detectedOrder", 3, "ocrText", "")),
+                shelf(fx.shelfCodes().get(1), spine(1, "0")));
+
+        var received = send(request);
+        assertThat(status(received)).isEqualTo(201);
+        var counts = json(received).get("data");
+        assertThat(counts.get("normalCount").asInt()).isEqualTo(5);
+        assertThat(counts.get("misplacedCount").asInt()).isEqualTo(2);
+        assertThat(counts.get("reviewRequiredCount").asInt()).isEqualTo(1);
+
+        var detail = mockMvc.perform(get("/api/scan-sessions/{session}/shelves/{shelf}/observations",
+                fx.sessionId(), firstShelf).with(jwt())).andReturn();
+        assertThat(status(detail)).isEqualTo(200);
+        var items = json(detail).get("data").get("observations");
+        assertThat(items.size()).isEqualTo(7);
+        assertThat(items.get(1).get("statusReason").asString()).isEqualTo("OCR_FAILED");
+        assertThat(items.get(2).get("detectedOrder").asInt()).isEqualTo(4);
+        assertThat(items.get(2).get("analysisStatus").asString()).isEqualTo("MISPLACED");
+        assertThat(items.get(2).get("statusReason").asString()).isEqualTo("SHELF_ORDER_ERROR");
+        assertThat(items.get(2).get("matchConfidence").asDouble()).isEqualTo(1.0);
+        assertThat(items.get(3).get("statusReason").asString()).isEqualTo("WRONG_SHELF");
+        var beforeReplay = snapshot(fx.sessionId());
+        assertThat(status(send(request))).isEqualTo(200);
+        assertThat(snapshot(fx.sessionId())).isEqualTo(beforeReplay);
+    }
+
+    private Map<String, Object> spine(int order, String key) {
+        return Map.of("detectedOrder", order, "ocrText", cls(key) + " " + sym(key));
     }
 }

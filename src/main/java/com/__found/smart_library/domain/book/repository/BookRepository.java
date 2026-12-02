@@ -44,7 +44,7 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
     /** 도서 매칭 1단계: 분류기호·도서기호가 모두 포함된 도서(쌍의 일치는 호출 측에서 확인한다). */
     @Query("""
             select new com.__found.smart_library.domain.book.repository.BookMatchInfo(
-                b.id, b.registrationNo, b.title, b.classificationNo, b.bookSymbol, b.copyNumber,
+                b.id, b.registrationNo, b.title, b.callNumberRaw, b.classificationNo, b.bookSymbol, b.copyNumber,
                 b.expectedShelf.id, b.lifecycleStatus)
             from Book b
             where b.classificationNo in :classificationNos and b.bookSymbol in :bookSymbols
@@ -56,7 +56,7 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
     /** 도서 매칭 2단계(후보 탐색): 도서기호가 일치하는 도서. */
     @Query("""
             select new com.__found.smart_library.domain.book.repository.BookMatchInfo(
-                b.id, b.registrationNo, b.title, b.classificationNo, b.bookSymbol, b.copyNumber,
+                b.id, b.registrationNo, b.title, b.callNumberRaw, b.classificationNo, b.bookSymbol, b.copyNumber,
                 b.expectedShelf.id, b.lifecycleStatus)
             from Book b
             where b.bookSymbol in :bookSymbols
@@ -66,7 +66,7 @@ public interface BookRepository extends JpaRepository<Book, Long>, JpaSpecificat
     /** 도서 매칭 3단계(후보 탐색): 분류기호가 일치하는 도서. */
     @Query("""
             select new com.__found.smart_library.domain.book.repository.BookMatchInfo(
-                b.id, b.registrationNo, b.title, b.classificationNo, b.bookSymbol, b.copyNumber,
+                b.id, b.registrationNo, b.title, b.callNumberRaw, b.classificationNo, b.bookSymbol, b.copyNumber,
                 b.expectedShelf.id, b.lifecycleStatus)
             from Book b
             where b.classificationNo in :classificationNos
