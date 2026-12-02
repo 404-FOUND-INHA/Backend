@@ -8,6 +8,8 @@ import com.__found.smart_library.global.exception.ErrorCode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,28 +34,39 @@ public class FloorLayoutService {
 
     /** 등록된 빈 자료실과 층 미지정 서가도 포함한다. 점검 이력은 해당 자료실의 대상 서가를 기준으로 한다. */
     public List<FloorLayout.Room> rooms() {
+        record RoomKey(String zone, Integer floorNo) {}
         return jdbc.query("""
                 WITH rooms AS (
                     SELECT zone, floor_no FROM shelf_floor
                     UNION
                     SELECT zone, floor_no FROM shelf WHERE zone IS NOT NULL AND trim(zone) <> ''
                 ), latest AS (
-                    SELECT DISTINCT ON (s.zone, s.floor_no)
-                        s.zone, s.floor_no, r.scan_session_id, r.finalized_at
+                    SELECT DISTINCT ON (s.shelf_id) s.zone, s.floor_no, s.shelf_id, r.scan_session_id,
+                           COALESCE(r.finalized_at, r.started_at, r.created_at) AS inspected_at
                     FROM shelf s
                     JOIN scan_session_shelf t ON t.shelf_id = s.shelf_id
                     JOIN scan_session r ON r.scan_session_id = t.scan_session_id
-                    WHERE r.status = 'COMPLETED' AND r.target_area = s.zone
-                    ORDER BY s.zone, s.floor_no, r.finalized_at DESC NULLS LAST, r.scan_session_id DESC
+                    WHERE t.scan_status = 'RESULT_RECEIVED' AND r.target_area = s.zone
+                    ORDER BY s.shelf_id, inspected_at DESC, r.scan_session_id DESC
                 )
-                SELECT f.id, rooms.zone, rooms.floor_no, latest.scan_session_id
+                SELECT f.id, rooms.zone, rooms.floor_no, latest.shelf_id, latest.scan_session_id
                 FROM rooms
                 LEFT JOIN shelf_floor f USING (zone, floor_no)
                 LEFT JOIN latest ON latest.zone = rooms.zone AND latest.floor_no IS NOT DISTINCT FROM rooms.floor_no
-                ORDER BY latest.finalized_at DESC NULLS LAST, latest.scan_session_id DESC NULLS LAST,
-                         rooms.zone, rooms.floor_no
-                """, (row, i) -> new FloorLayout.Room(row.getObject(1, Long.class), row.getString(2),
-                row.getObject(3, Integer.class), row.getObject(4, Long.class)));
+                ORDER BY latest.inspected_at DESC NULLS LAST, latest.scan_session_id DESC NULLS LAST,
+                         rooms.zone, rooms.floor_no, latest.shelf_id
+                """, rows -> {
+            var rooms = new LinkedHashMap<RoomKey, FloorLayout.Room>();
+            while (rows.next()) {
+                var key = new RoomKey(rows.getString("zone"), rows.getObject("floor_no", Integer.class));
+                Long sessionId = rows.getObject("scan_session_id", Long.class);
+                Long floorId = rows.getObject("id", Long.class);
+                var room = rooms.computeIfAbsent(key, k -> new FloorLayout.Room(
+                        floorId, k.zone(), k.floorNo(), sessionId, new HashMap<>()));
+                if (sessionId != null) room.shelfSessions().put(rows.getLong("shelf_id"), sessionId);
+            }
+            return List.copyOf(rooms.values());
+        });
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

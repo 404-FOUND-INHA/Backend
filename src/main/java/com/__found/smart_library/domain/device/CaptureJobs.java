@@ -1,14 +1,12 @@
 package com.__found.smart_library.domain.device;
 
-import com.__found.smart_library.domain.scan.repository.ScanSessionShelfRepository;
-import com.__found.smart_library.domain.scan.service.ScanSessionService.Created;
+import com.__found.smart_library.domain.shelf.entity.Shelf;
 import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.global.exception.ErrorCode;
 import com.__found.smart_library.global.lock.PostgresAdvisoryLock;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -20,22 +18,24 @@ import java.util.UUID;
 
 @Service
 @ConditionalOnProperty(name = "device.capture.enabled", havingValue = "true")
-class CaptureJobs {
+public class CaptureJobs {
     private final JdbcTemplate db;
-    private final ScanSessionShelfRepository shelves;
     private final PostgresAdvisoryLock locks;
     private final CaptureRuntime.Fleet fleet;
 
     private final String shelfCode;
 
-    CaptureJobs(JdbcTemplate db, ScanSessionShelfRepository shelves, PostgresAdvisoryLock locks,
+    CaptureJobs(JdbcTemplate db, PostgresAdvisoryLock locks,
                 CaptureRuntime.Fleet fleet, @Value("${device.capture.shelf-code:}") String shelfCode) {
         if (shelfCode.isBlank()) throw new IllegalArgumentException("DEVICE_CAPTURE_SHELF_CODE is required");
         this.db = db;
-        this.shelves = shelves;
         this.locks = locks;
         this.fleet = fleet;
         this.shelfCode = shelfCode.trim();
+    }
+
+    public String shelfCode() {
+        return shelfCode;
     }
 
     private static final String ACTIVE = "phase in ('WARMING','READY','CLAIMED')";
@@ -43,17 +43,16 @@ class CaptureJobs {
 
     record Job(long sessionId, String shelfCode, UUID uploadToken) {}
 
-    @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
-    public void onSessionCreated(Created event) {
-        var targets = shelves.findShelvesByScanSessionId(event.sessionId());
+    public List<Shelf> scheduleForRoom(long sessionId, List<Shelf> targets) {
         var selected = targets.stream().filter(s -> s.getShelfCode().equals(shelfCode)).findFirst();
-        if (selected.isEmpty()) return;
+        if (selected.isEmpty()) return targets;
         var target = selected.get();
         db.update("""
                 insert into device_capture_job(session_id, shelf_id, shelf_code, phase, expires_at)
                 values (?, ?, ?, 'QUEUED', now() + interval '15 minutes')
-                """, event.sessionId(), target.getId(), target.getShelfCode());
+                """, sessionId, target.getId(), target.getShelfCode());
+        return List.of(target);
     }
 
     public String phase(long id) {

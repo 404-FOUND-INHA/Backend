@@ -6,12 +6,16 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.__found.smart_library.domain.observation.controller.VisionReceiveTestSupport;
+import com.__found.smart_library.domain.shelf.service.FloorLayoutService;
+import com.__found.smart_library.domain.scan.service.ScanSessionService;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.core.io.ClassPathResource;
+import java.nio.charset.StandardCharsets;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -42,6 +46,8 @@ class CaptureFlowTest extends VisionReceiveTestSupport {
     @MockitoBean EcsClient ecs;
     @MockitoBean CaptureRuntime.Fleet fleet;
     @Autowired CaptureJobs jobs;
+    @Autowired FloorLayoutService floors;
+    @Autowired ScanSessionService sessions;
 
     @AfterEach
     void removeJobs() {
@@ -96,11 +102,14 @@ class CaptureFlowTest extends VisionReceiveTestSupport {
     }
 
     @Test
-    void aRoomInspectionCapturesOnlyTheConfiguredShelf() throws Exception {
+    void receivingTheConfiguredShelfStartsReviewAndMakesItsResultVisibleInTheMap() throws Exception {
         var selected = insertShelf(DEVICE_SHELF, prefix);
         var untouched = insertShelf(prefix + "B", prefix);
+        var room = sessions.getRooms().stream().filter(r -> prefix.equals(r.zone())).findFirst().orElseThrow();
+        assertThat(room.captureShelfCode()).isEqualTo(DEVICE_SHELF);
+        assertThat(room.shelfCount()).isOne();
         long session = start(prefix);
-        assertThat(count("select count(*) from scan_session_shelf where scan_session_id=?", session)).isEqualTo(2);
+        assertThat(count("select count(*) from scan_session_shelf where scan_session_id=?", session)).isOne();
         when(fleet.target(1)).thenReturn(true);
         when(fleet.ready()).thenReturn(true);
         jobs.reconcile();
@@ -120,11 +129,36 @@ class CaptureFlowTest extends VisionReceiveTestSupport {
         assertThat(status(sendCapture(body, token))).isEqualTo(200);
         assertThat(status(sendCapture(body(session, shelf(DEVICE_SHELF)), token))).isEqualTo(409);
         assertThat(observationCount(session)).isOne();
-        assertThat(sessionStatus(session)).isEqualTo("IN_PROGRESS");
+        assertThat(sessionStatus(session)).isEqualTo("REVIEW");
+        var mappedRoom = floors.rooms().stream().filter(r -> prefix.equals(r.zone())).findFirst().orElseThrow();
+        assertThat(mappedRoom.latestSessionId()).isEqualTo(session);
+        assertThat(mappedRoom.shelfSessions()).containsEntry(selected, session).doesNotContainKey(untouched);
         assertThat(count("select count(*) from scan_session_shelf where scan_session_id=? and shelf_id=? " +
                 "and scan_status='RESULT_RECEIVED' and detected_book_count=1", session, selected)).isOne();
-        assertThat(count("select count(*) from scan_session_shelf where scan_session_id=? and shelf_id=? " +
-                "and scan_status='WAITING' and detected_book_count is null and scanned_at is null", session, untouched)).isOne();
+        assertThat(count("select count(*) from scan_session_shelf where scan_session_id=? and shelf_id=?", session, untouched)).isZero();
+    }
+
+    @Test
+    void migratesAnAlreadyReceivedDeviceShelfWithoutAnotherPhoto() throws Exception {
+        long captured = insertShelf(DEVICE_SHELF, prefix);
+        long other = insertShelf(prefix + "B", prefix);
+        long session = start(prefix);
+        jdbc.update("insert into scan_session_shelf(scan_session_id, shelf_id, scan_status) values (?, ?, 'WAITING')",
+                session, other);
+        jdbc.update("update scan_session_shelf set scan_status='RESULT_RECEIVED', detected_book_count=0 "
+                + "where scan_session_id=? and shelf_id=?", session, captured);
+        var ordinary = fixture(2);
+
+        var migration = new ClassPathResource("db/migration/V17__scope_device_scan_to_capture_shelf.sql");
+        jdbc.execute(migration.getContentAsString(StandardCharsets.UTF_8));
+
+        assertThat(sessionStatus(session)).isEqualTo("REVIEW");
+        assertThat(count("select count(*) from scan_session_shelf where scan_session_id=? and shelf_id=?",
+                session, other)).isZero();
+        assertThat(count("select count(*) from scan_session_shelf where scan_session_id=? and shelf_id=? "
+                + "and detected_book_count=0", session, captured)).isOne();
+        assertThat(sessionStatus(ordinary.sessionId())).isEqualTo("IN_PROGRESS");
+        assertThat(count("select count(*) from scan_session_shelf where scan_session_id=?", ordinary.sessionId())).isEqualTo(2);
     }
 
     @Test

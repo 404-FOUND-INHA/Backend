@@ -110,7 +110,7 @@ public class AuthService {
     /** 회원가입 화면에서 고를 수 있는 자료실(사용 중 서가가 있는 자료실) 이름. */
     @Transactional(readOnly = true)
     public List<String> signupZones() {
-        return shelfRepository.summarizeActiveZones().stream().map(ShelfZoneSummary::getZone).toList();
+        return shelfRepository.summarizeActiveZones(null).stream().map(ShelfZoneSummary::getZone).toList();
     }
 
     /** 공백이면 지정하지 않고, 값이 있으면 사용 중 서가가 있는 자료실이어야 한다. */

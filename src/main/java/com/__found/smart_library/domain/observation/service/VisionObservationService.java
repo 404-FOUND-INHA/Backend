@@ -108,7 +108,7 @@ public class VisionObservationService {
             if (session.getStatus() != ScanSessionStatus.IN_PROGRESS) {
                 throw new BusinessException(ErrorCode.SCAN_RESULT_NOT_RECEIVABLE);
             }
-            return storeResults(session, List.of(target), resolved, targets.size() == 1);
+            return storeResults(session, List.of(target), resolved);
         }
 
         return session.getStatus() == ScanSessionStatus.IN_PROGRESS
@@ -131,11 +131,11 @@ public class VisionObservationService {
                     "회차의 점검 대상 서가가 요청에 모두 포함되어야 합니다. 누락된 서가: " + shelfCodes(session.getId(), missing));
         }
 
-        return storeResults(session, targets, shelves, true);
+        return storeResults(session, targets, shelves);
     }
 
     private ReceiveResult storeResults(ScanSession session, List<ScanSessionShelf> targets,
-                                       List<ShelfItems> shelves, boolean complete) {
+                                       List<ShelfItems> shelves) {
         List<Long> shelfIds = new ArrayList<>();
         List<Item> items = new ArrayList<>();
         List<AnalysisInput> inputs = new ArrayList<>();
@@ -173,7 +173,7 @@ public class VisionObservationService {
                     .max(Comparator.naturalOrder()).orElse(null);
             target.receiveResult(shelfItems.size(), scannedAt);
         }
-        if (complete) session.markReviewReady();
+        session.markReviewReady();
 
         return new ReceiveResult(response(session, targets.size(), countOf(analyses)), true);
     }
