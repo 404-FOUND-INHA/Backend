@@ -30,7 +30,7 @@ public class CompositeEvaluationController {
     @PreAuthorize("hasRole('LIBRARIAN')")
     public ApiResponse<CompositeEvaluationResponse> evaluate(@PathVariable Long sessionId,
                                                              @AuthenticationPrincipal Jwt jwt) {
-        evaluationRunService.assertNoActiveRun(sessionId);   // 자동(비동기) 평가가 진행 중이면 겹쳐 실행하지 않는다
+        evaluationRunService.assertReevaluable(sessionId);   // 비동기 평가 진행 중이거나 폐기 조치가 저장된 회차는 다시 계산하지 않는다
         return ApiResponse.ok(compositeEvaluationService.evaluateSession(sessionId, AuthClaims.userId(jwt)));
     }
 }

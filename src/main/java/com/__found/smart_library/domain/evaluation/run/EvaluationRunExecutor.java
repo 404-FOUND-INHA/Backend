@@ -31,6 +31,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class EvaluationRunExecutor {
 
+    private static final int LOAD_ATTEMPTS = 3;
+    private static final long LOAD_BACKOFF_MILLIS = 200;
+
     private final EvaluationRunRepository runRepository;
     private final EvaluationRunProgress progress;
     private final SessionBookResolver sessionBookResolver;
@@ -41,7 +44,15 @@ public class EvaluationRunExecutor {
 
     @Async(AsyncConfig.EVALUATION_EXECUTOR)
     public void execute(Long runId) {
-        EvaluationRun run = runRepository.findById(runId).orElse(null);
+        EvaluationRun run;
+        try {
+            run = loadWithRetry(runId);
+        } catch (RuntimeException e) {
+            // 일시적인 DB 장애가 끝내 풀리지 않으면 PENDING 으로 방치하지 않고 재시도 가능한 실패로 남긴다.
+            log.error("가치평가 실행 정보를 읽지 못했습니다 runId={}", runId, e);
+            markFailed(runId, "평가 실행 정보를 읽지 못했습니다. 재시도해 주세요.", List.of());
+            return;
+        }
         if (run == null || run.getStatus() != EvaluationRunStatus.PENDING) {
             return;
         }
@@ -72,9 +83,30 @@ public class EvaluationRunExecutor {
         }
     }
 
+    /** 일시적인 DB 오류에 대비해 몇 번 다시 읽는다. 행이 없으면 null. */
+    private EvaluationRun loadWithRetry(Long runId) {
+        RuntimeException last = null;
+        for (int attempt = 1; attempt <= LOAD_ATTEMPTS; attempt++) {
+            try {
+                return runRepository.findById(runId).orElse(null);
+            } catch (RuntimeException e) {
+                last = e;
+                if (attempt < LOAD_ATTEMPTS) {
+                    try {
+                        Thread.sleep(LOAD_BACKOFF_MILLIS * attempt);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        }
+        throw last;
+    }
+
     private void markFailed(Long runId, String message, List<EvaluationRun.Failure> failures) {
         try {
-            progress.update(runId, r -> r.fail(message, failures, LocalDateTime.now(clock)));
+            progress.markFailed(runId, message, failures);
         } catch (RuntimeException e) {
             log.error("가치평가 실패 상태를 저장하지 못했습니다 runId={}", runId, e);
         }

@@ -13,6 +13,9 @@ import com.__found.smart_library.domain.evaluation.entity.BookEvaluation;
 import com.__found.smart_library.domain.evaluation.entity.CandidateStatus;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
 import com.__found.smart_library.domain.evaluation.repository.BookEvaluationRepository;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRun;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRunRepository;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRunStatus;
 import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.global.exception.ErrorCode;
 import com.__found.smart_library.global.lock.PostgresAdvisoryLock;
@@ -44,6 +47,7 @@ public class DisposalDecisionService {
     private final BookEvaluationRepository evaluationRepository;
     private final AuditLogRepository auditLogRepository;
     private final PostgresAdvisoryLock advisoryLock;
+    private final EvaluationRunRepository evaluationRunRepository;
     private final EntityManager entityManager;
     private final Clock clock;
 
@@ -78,6 +82,7 @@ public class DisposalDecisionService {
                     String.valueOf(evaluation.getScanSessionId()));
             // 락을 기다리는 사이 종합 평가가 커밋한 후보 여부·점수를 읽는다.
             entityManager.refresh(evaluation);
+            assertEvaluationCompleted(evaluation.getScanSessionId());
         }
         if (evaluation.getCandidateStatus() != CandidateStatus.DISPOSAL_REVIEW) {
             throw new BusinessException(ErrorCode.DISPOSAL_NOT_CANDIDATE);
@@ -102,6 +107,17 @@ public class DisposalDecisionService {
             record(userId, decision.getId(), AuditLog.ACTION_UPDATE, before, snapshot(decision));
         }
         return queryRepository.findById(decision.getId()).map(DisposalDecisionResponse::from).orElseThrow();
+    }
+
+    /**
+     * 가치평가가 끝난 회차에서만 조치를 저장한다. 일부 실패·진행 중·실패 상태에서 조치를 저장한 뒤 평가를 다시 실행하면
+     * 판정과 조치가 어긋나기 때문이다. 자동 평가 도입 이전에 평가를 마친 회차는 실행 이력이 없으므로 그대로 허용한다.
+     */
+    private void assertEvaluationCompleted(Long sessionId) {
+        EvaluationRun latest = evaluationRunRepository.findFirstByScanSessionIdOrderByIdDesc(sessionId).orElse(null);
+        if (latest != null && latest.getStatus() != EvaluationRunStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.DISPOSAL_EVALUATION_NOT_COMPLETED);
+        }
     }
 
     private static Map<String, Object> snapshot(DisposalDecision d) {

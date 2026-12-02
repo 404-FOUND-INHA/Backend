@@ -1,5 +1,6 @@
 package com.__found.smart_library.domain.evaluation.run;
 
+import com.__found.smart_library.domain.disposal.repository.DisposalDecisionRepository;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
 import com.__found.smart_library.domain.evaluation.jev.JevEvaluationService;
 import com.__found.smart_library.domain.evaluation.jev.JevProperties;
@@ -10,8 +11,6 @@ import com.__found.smart_library.domain.scan.entity.ScanSessionStatus;
 import com.__found.smart_library.domain.scan.repository.ScanSessionRepository;
 import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.global.exception.ErrorCode;
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -44,13 +43,14 @@ public class EvaluationRunService {
     private final BookEvaluationRepository evaluationRepository;
     private final JevEvaluationService jevService;
     private final JevProperties jevProperties;
-    private final Clock clock;
+    private final DisposalDecisionRepository disposalDecisionRepository;
     private final boolean autoStart;
 
     public EvaluationRunService(EvaluationRunRepository runRepository, EvaluationRunProgress progress,
                                 EvaluationRunExecutor executor, ScanSessionRepository scanSessionRepository,
                                 SessionBookResolver sessionBookResolver, BookEvaluationRepository evaluationRepository,
-                                JevEvaluationService jevService, JevProperties jevProperties, Clock clock,
+                                JevEvaluationService jevService, JevProperties jevProperties,
+                                DisposalDecisionRepository disposalDecisionRepository,
                                 @Value("${app.evaluation.auto-start:true}") boolean autoStart) {
         this.runRepository = runRepository;
         this.progress = progress;
@@ -60,7 +60,7 @@ public class EvaluationRunService {
         this.evaluationRepository = evaluationRepository;
         this.jevService = jevService;
         this.jevProperties = jevProperties;
-        this.clock = clock;
+        this.disposalDecisionRepository = disposalDecisionRepository;
         this.autoStart = autoStart;
     }
 
@@ -92,6 +92,7 @@ public class EvaluationRunService {
         if (latest != null && latest.getStatus() == EvaluationRunStatus.COMPLETED) {
             throw new BusinessException(ErrorCode.EVALUATION_ALREADY_COMPLETED);
         }
+        assertNoDisposalDecision(sessionId);
         if (jevService.isRunning(sessionId)) {
             throw new BusinessException(ErrorCode.JEV_EVALUATION_IN_PROGRESS);
         }
@@ -126,6 +127,20 @@ public class EvaluationRunService {
         }
     }
 
+    /** 종합 평가를 다시 실행해도 되는지: 비동기 평가가 진행 중이 아니고, 폐기 조치가 저장되지 않은 회차여야 한다. */
+    @Transactional(readOnly = true)
+    public void assertReevaluable(Long sessionId) {
+        assertNoActiveRun(sessionId);
+        assertNoDisposalDecision(sessionId);
+    }
+
+    /** 폐기 조치가 저장된 뒤에 재평가하면 판정과 조치가 어긋나므로 막는다(기존 조치·평가 기록은 그대로 둔다). */
+    private void assertNoDisposalDecision(Long sessionId) {
+        if (disposalDecisionRepository.existsByScanSessionId(sessionId)) {
+            throw new BusinessException(ErrorCode.EVALUATION_LOCKED_BY_DISPOSAL);
+        }
+    }
+
     private boolean needsJev(Long sessionId) {
         Set<Long> bookIds = sessionBookResolver.findConfirmedBookIds(sessionId);
         return !bookIds.isEmpty() && evaluationRepository
@@ -136,12 +151,17 @@ public class EvaluationRunService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
+                // 이 시점은 이미 커밋된 트랜잭션이므로, 실패 상태는 REQUIRES_NEW 로 따로 저장해야 DB 에 반영된다.
+                // 어떤 경우에도 예외를 밖으로 던지지 않는다(이미 성공한 확정·재시도 응답에 영향을 주지 않는다).
                 try {
                     executor.execute(runId);
-                } catch (RuntimeException e) {
+                } catch (Throwable e) {
                     log.error("가치평가 실행을 시작하지 못했습니다 runId={}", runId, e);
-                    progress.update(runId, r -> r.fail("평가 작업을 시작하지 못했습니다. 재시도해 주세요.", null,
-                            LocalDateTime.now(clock)));
+                    try {
+                        progress.markFailed(runId, "평가 작업을 시작하지 못했습니다. 재시도해 주세요.", null);
+                    } catch (RuntimeException saveError) {
+                        log.error("가치평가 실패 상태를 저장하지 못했습니다 runId={}", runId, saveError);
+                    }
                 }
             }
         });
