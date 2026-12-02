@@ -75,6 +75,21 @@ public class BackendMetricService {
         return result;
     }
 
+    /** 평가 화면용 현재 사실(최근 대출 건수, 복본 수). 도서가 없으면 null. 계산 규칙은 {@link #calculate} 와 같다. */
+    public BookFacts facts(Long bookId) {
+        LocalDate today = LocalDate.now(clock);
+        int years = properties.getDemand().getWindowYears();
+        BookMetricSource book = bookRepository.findMetricSources(List.of(bookId)).stream().findFirst().orElse(null);
+        if (book == null) {
+            return null;
+        }
+        long loanRows = loanRepository.countSince(List.of(bookId), today.minusYears(years).atStartOfDay()).stream()
+                .findFirst().map(LoanCount::count).orElse(0L);
+        int copies = copyCounts(List.of(book)).getOrDefault(CallKey.of(book), 0L).intValue();
+        // 점수 계산(calculate)과 달리 현재 사실이므로 최소 1권으로 보정하지 않는다(마지막 복본이 제적됐으면 0).
+        return new BookFacts(years, demandInput(book, loanRows, today).recentLoanCount(), copies);
+    }
+
     /**
      * 대출 이력(loan)이 없어도 도서의 마지막 대출일이 기간 안이면 최소 1건은 있었던 것으로 본다.
      * 이관된 도서는 상세 이력 없이 총 대출 횟수와 마지막 대출일만 있을 수 있기 때문이다.

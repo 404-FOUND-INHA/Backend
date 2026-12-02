@@ -2,10 +2,13 @@ package com.__found.smart_library.domain.evaluation.query;
 
 import com.__found.smart_library.domain.book.entity.Book;
 import com.__found.smart_library.domain.book.repository.BookRepository;
+import com.__found.smart_library.domain.evaluation.composite.CompositeReasonParser;
 import com.__found.smart_library.domain.evaluation.entity.BookEvaluation;
 import com.__found.smart_library.domain.evaluation.entity.CandidateStatus;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationCriterionResult;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
+import com.__found.smart_library.domain.evaluation.metric.BackendMetricService;
+import com.__found.smart_library.domain.evaluation.metric.BookFacts;
 import com.__found.smart_library.domain.evaluation.repository.BookEvaluationRepository;
 import com.__found.smart_library.domain.evaluation.repository.EvaluationCriterionResultRepository;
 import com.__found.smart_library.domain.scan.repository.ScanSessionRepository;
@@ -44,6 +47,7 @@ public class EvaluationQueryService {
     private final EvaluationCriterionResultRepository criterionResultRepository;
     private final BookRepository bookRepository;
     private final ShelfRepository shelfRepository;
+    private final BackendMetricService metricService;
 
     /** 회차의 종합 평가 목록. 판정·점수로 거르고 점수가 높은 순(점수 없는 도서는 마지막)으로 돌려준다. */
     public EvaluationListResponse list(Long sessionId, CandidateStatus status, BigDecimal minScore,
@@ -108,17 +112,25 @@ public class EvaluationQueryService {
                 .sorted(Comparator.comparing(EvaluationCriterionResult::getCriterionType))
                 .map(EvaluationQueryService::toAxis)
                 .toList();
+        CompositeReasonParser.Parsed parsed = CompositeReasonParser.parse(composite.getEvaluationReason());
+        BookFacts facts = metricService.facts(bookId);
         return new EvaluationDetailResponse(
                 sessionId,
                 new EvaluationDetailResponse.BookInfo(book.getId(), book.getRegistrationNo(), book.getTitle(),
-                        book.getAuthor(), book.getCallNumberRaw(), book.getLifecycleStatus(), book.getLoanStatus()),
+                        book.getAuthor(), book.getCallNumberRaw(), book.getLifecycleStatus(), book.getLoanStatus(),
+                        book.getCopyNumber(), book.getPublishedYear()),
                 ShelfInfo.from(book.getCurrentShelf()),
                 new EvaluationDetailResponse.Composite(composite.getId(), composite.getFinalScore(),
                         composite.getCandidateStatus(), composite.getModelVersion(), composite.getEvaluationReason(),
-                        composite.getEvaluatedAt()),
+                        composite.getEvaluatedAt(), parsed.threshold()),
                 jev == null ? null : new EvaluationDetailResponse.JevInfo(jev.getId(), jev.getModelVersion(),
                         jev.getEvaluatedAt()),
-                axes);
+                axes,
+                parsed.lines().stream().map(l -> new EvaluationDetailResponse.Contribution(l.criterionType(),
+                        l.score(), l.weight(), l.contribution(),
+                        l.score() == null ? null : l.score().multiply(l.weight()), l.basis())).toList(),
+                facts == null ? null : new EvaluationDetailResponse.Facts(facts.recentLoanYears(),
+                        facts.recentLoanCount(), facts.copyCount()));
     }
 
     private EvaluationListResponse.Summary summary(Long sessionId) {
