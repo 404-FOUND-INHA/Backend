@@ -253,6 +253,42 @@ class EvaluationQueryApiTest extends EvaluationQueryTestSupport {
     // ---- 상세 ----
 
     @Test
+    @DisplayName("상세는 선정 근거 문장에서 평가에 쓴 기준 점수와 평가축별 점수·가중치·기여도·근거를 구조화해 돌려주고, 현재 사실을 함께 준다")
+    void detailContributionsAndFacts() throws Exception {
+        jdbc.update("update book_evaluation set evaluation_reason = ? where scan_session_id = ? and book_id = ? "
+                + "and evaluation_type = 'BACKEND'",
+                "종합 점수 80.00점으로 기준 점수 60.00점 이상이라 폐기 검토 후보입니다. (평가 설정 v3)\n"
+                        + "기여도가 가장 큰 평가축: 수요성 28.70점\n"
+                        + "- 수요성 82.00점 × 0.3500 = 28.70점 · 최근 3년 대출 0건\n"
+                        + "- 희소성 점수 없음\n"
+                        + "- 물리적 상태 0.00점 × 0.0000 = 0.00점 (가중치 0이라 반영하지 않음) · 오손 기록 없음",
+                sid, a);
+        var book = bookRepository.findById(a).orElseThrow();
+        book.applyPatch(null, null, null, null, 2008, null, null, null, null, "C.2", null, null, null, null, null);
+        bookRepository.saveAndFlush(book);
+
+        JsonNode data = data(fetch(url("/books/" + a + "/evaluation")).andExpect(status().isOk()));
+
+        assertThat(data.get("composite").get("threshold").decimalValue()).isEqualByComparingTo("60");
+        assertThat(data.get("book").get("copyNumber").asString()).isEqualTo("C.2");
+        assertThat(data.get("book").get("publishedYear").asInt()).isEqualTo(2008);
+        JsonNode contributions = data.get("contributions");
+        assertThat(contributions).hasSize(3);
+        assertThat(contributions.get(0).get("criterionType").asString()).isEqualTo("DEMAND");
+        assertThat(contributions.get(0).get("score").decimalValue()).isEqualByComparingTo("82");
+        assertThat(contributions.get(0).get("weight").decimalValue()).isEqualByComparingTo("0.35");
+        assertThat(contributions.get(0).get("contribution").decimalValue()).isEqualByComparingTo("28.70");
+        assertThat(contributions.get(0).get("basis").asString()).isEqualTo("최근 3년 대출 0건");
+        assertThat(contributions.get(1).get("criterionType").asString()).isEqualTo("RARITY");
+        assertThat(contributions.get(1).get("score").isNull()).isTrue();
+        assertThat(contributions.get(2).get("weight").decimalValue()).isEqualByComparingTo("0");
+        JsonNode facts = data.get("facts");
+        assertThat(facts.get("recentLoanYears").asInt()).isEqualTo(3);
+        assertThat(facts.get("recentLoanCount").asInt()).isZero();
+        assertThat(facts.get("copyCount").asInt()).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
     @DisplayName("상세는 종합 결과·선정 근거·서가 위치와 평가축별 결과를 평가축 순서로 돌려주고 JEV 원본과 Backend 계산을 구분한다")
     void detail() throws Exception {
         Long evaluationId = jdbc.queryForObject("select evaluation_id from book_evaluation where scan_session_id = ? "

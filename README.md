@@ -64,7 +64,7 @@ EC2 + Docker Compose 배포 절차는 [docs/DEPLOY.md](docs/DEPLOY.md) 를 본�
 | GET · PUT | `/api/scan-sessions/{id}/observations/{observationId}/misplacement-decision` | GET 로그인, PUT 사서 (REVIEW 회차의 오배치 관측 조치: `RELOCATED`·`FALSE_DETECTION`·`HOLD`, 메모. 기록만 하고 도서 위치는 회차 확정 때 반영, 응답의 `effective` 로 유효 여부) |
 | GET | `/api/scan-sessions/{id}/misplacement-decisions` | 로그인 (회차의 오배치 조치 목록, 무효 포함, `shelfId` 선택) |
 | GET | `/api/scan-sessions/{id}/action-summary` | 로그인 (1차 조치 현황: 검토 필요·오배치 전체/완료/미처리, 확정 가능 여부) |
-| GET | `/api/scan-sessions/{id}/books/{bookId}/evaluation` | 로그인 (도서 평가 상세: 종합 결과·선정 근거·평가축별 JEV/Backend 결과) |
+| GET | `/api/scan-sessions/{id}/books/{bookId}/evaluation` | 로그인 (도서 평가 상세: 종합 결과·선정 근거·평가축별 JEV/Backend 결과, 평가에 쓴 기준 점수(`composite.threshold`)와 평가축별 점수·가중치·기여도·근거(`contributions`), 최근 대출·복본 수(`facts`)) |
 
 ## 프로젝트 구조
 ```
