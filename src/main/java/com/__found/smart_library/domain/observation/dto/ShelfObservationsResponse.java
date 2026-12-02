@@ -17,9 +17,10 @@ import java.util.List;
  * <ul>
  *   <li>NORMAL: 정상</li>
  *   <li>MISPLACED(WRONG_SHELF): 오배치 — matchedBook.expectedShelf* 로 어느 서가의 도서인지 알 수 있다</li>
+ *   <li>MISPLACED(SHELF_ORDER_ERROR): 같은 서가 안에서 청구기호 순서가 어긋난 도서</li>
  *   <li>REVIEW_REQUIRED: 사서 확인이 필요하며 "인식 불가"를 뜻하지 않는다. 사유(statusReason)로 구분한다.
  *     OCR_FAILED·NO_MATCH·AMBIGUOUS_MATCH 는 미인식·미식별 관련이고, DUPLICATE_OBSERVATION·DISPOSED_BOOK·
- *     NO_EXPECTED_SHELF 는 도서는 식별되었으나 다른 사유로 확인이 필요한 경우다.</li>
+ *     NO_EXPECTED_SHELF·SHELF_ORDER_AMBIGUOUS 는 도서는 식별되었으나 다른 사유로 확인이 필요한 경우다.</li>
  * </ul>
  * 폐기 검토 후보는 A2 의 분석 상태가 아니라 후속 기능의 결과이므로 여기에 나오지 않는다.
  * xPositionCm 은 Vision 이 보낸 값 그대로이며 null 일 수 있다(그 경우 FE 는 순서 기반으로 배치한다).

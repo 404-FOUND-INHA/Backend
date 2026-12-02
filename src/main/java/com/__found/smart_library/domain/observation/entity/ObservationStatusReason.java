@@ -10,10 +10,14 @@ public enum ObservationStatusReason {
     OCR_FAILED,
     /** 청구기호·복본기호가 모두 일치하는 도서가 없다. */
     NO_MATCH,
-    /** 청구기호·복본기호가 모두 일치하는 도서가 둘 이상이라 하나로 정할 수 없다. */
+    /** 라벨이 일치하거나 OCR 최고 점수가 같은 도서가 둘 이상이라 하나로 정할 수 없다. */
     AMBIGUOUS_MATCH,
     /** 도서는 식별되었으나 예상 서가와 다른 서가에서 관측되었다(MISPLACED). */
     WRONG_SHELF,
+    /** 같은 서가에서 순서를 맞추려면 반드시 옮겨야 하는 도서. */
+    SHELF_ORDER_ERROR,
+    /** 최소한의 이동으로 순서를 맞추는 방법이 여럿이라 사서가 확인해야 하는 도서. */
+    SHELF_ORDER_AMBIGUOUS,
     /** 같은 회차에서 같은 도서가 두 번 이상 관측되었다. */
     DUPLICATE_OBSERVATION,
     /** 제적 처리된 도서가 서가에서 발견되었다. */

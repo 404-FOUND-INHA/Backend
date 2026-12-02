@@ -104,8 +104,9 @@ class VisionReceiveTimingTest extends VisionReceiveTestSupport {
                 String cls;
                 String sym;
                 if (mode == Mode.BEST) {
-                    cls = cls("L" + n);
-                    sym = sym("L" + n);
+                    String key = "L" + String.format("%04d", n);
+                    cls = cls(key);
+                    sym = sym(key);
                     bookRows.add(bookRow(cls, sym, "c.1", fx.shelfIds().get(s)));
                 } else {
                     cls = cls("W" + (n % 50));

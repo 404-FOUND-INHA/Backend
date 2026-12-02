@@ -21,9 +21,8 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  *   <li>{@code observations} 가 빈 배열이면 "촬영을 마쳤고 도서가 0권"이라는 뜻이다.
  *       촬영하지 않았거나 촬영·처리에 실패한 서가는 빈 배열로 표현하지 말고, 그런 서가가 있으면 요청을 보내지 않는다
  *       (빈 배열로 보내면 도서가 없는 서가로 저장되어 이후 소재불명 판단이 왜곡된다).</li>
- *   <li>{@code detectedOrder} 는 서가 안에서 1부터 시작하는 순서이며 중복이 없어야 한다.
- *       왼쪽→오른쪽 순서인지, {@code xPositionCm} 의 기준점이 무엇인지(예: 서가 왼쪽 끝=0)는 확인이 필요하다.
- *       Backend 는 값을 해석·보정하지 않고 그대로 저장한다.</li>
+ *   <li>{@code detectedOrder} 는 서가의 왼쪽에서 오른쪽으로 1부터 매기는 순서이며 중복이 없어야 한다.
+ *       배열의 나열 순서와 관계없이 이 값으로 서가 내 배치 순서를 판정한다.</li>
  *   <li>{@code scanSessionId}·{@code detectedOrder} 는 JSON 정수만 허용한다. {@code 42.9}·{@code 1.0}·{@code "1"} 같은
  *       소수·문자열 값은 정수로 바꾸지 않고 400 으로 거부한다.</li>
  *   <li>{@code detectedAt} 은 오프셋 없는 ISO 날짜시간(서울 시각)이다.</li>

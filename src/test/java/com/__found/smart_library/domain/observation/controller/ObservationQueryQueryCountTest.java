@@ -112,9 +112,10 @@ class ObservationQueryQueryCountTest extends ObservationQueryTestSupport {
             List<Object[]> bookRows = new ArrayList<>();
             List<Map<String, Object>> observations = new ArrayList<>();
             for (int i = size; i >= 1; i--) {      // 일부러 역순으로 보낸다
-                bookRows.add(new Object[] {prefix + "-" + String.format("%05d", ++seq), cls("B" + size + "_" + i) + " " + sym("B" + size + "_" + i),
-                        cls("B" + size + "_" + i), sym("B" + size + "_" + i), "c.1", shelfId});
-                observations.add(obs(i, label("B" + size + "_" + i, "c.1")));
+                String key = "B" + size + "_" + String.format("%04d", i);
+                bookRows.add(new Object[] {prefix + "-" + String.format("%05d", ++seq), cls(key) + " " + sym(key),
+                        cls(key), sym(key), "c.1", shelfId});
+                observations.add(obs(i, label(key, "c.1")));
             }
             jdbc.batchUpdate("insert into book (registration_no, title, call_number_raw, classification_no, "
                     + "book_symbol, copy_number, expected_shelf_id, lifecycle_status, loan_status, created_at, "

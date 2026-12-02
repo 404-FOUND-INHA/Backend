@@ -7,6 +7,7 @@ public record BookMatchInfo(
         Long bookId,
         String registrationNo,
         String title,
+        String callNumberRaw,
         String classificationNo,
         String bookSymbol,
         String copyNumber,

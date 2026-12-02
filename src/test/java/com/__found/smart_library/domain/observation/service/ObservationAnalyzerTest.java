@@ -379,7 +379,7 @@ class ObservationAnalyzerTest {
     }
 
     private static BookMatchInfo book(Long id, Long expectedShelfId, LifecycleStatus lifecycleStatus) {
-        return new BookMatchInfo(id, "REG-" + id, "도서 " + id, "cls", "sym", "c.1", expectedShelfId,
+        return new BookMatchInfo(id, "REG-" + id, "도서 " + id, "cls sym", "cls", "sym", "c.1", expectedShelfId,
                 lifecycleStatus);
     }
 }

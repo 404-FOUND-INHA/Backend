@@ -25,7 +25,7 @@ public class OcrTextMatcher {
         this.sql = new ClassPathResource("sql/ocr-text-match.sql").getContentAsString(StandardCharsets.UTF_8);
     }
 
-    private record Hit(BookMatchInfo book, String callNumber, BigDecimal score) {}
+    private record Hit(BookMatchInfo book, BigDecimal score) {}
 
     public MatchResult match(String text, String partialCopyMark) {
         String normalized = normalize(text);
@@ -39,25 +39,43 @@ public class OcrTextMatcher {
             ps.setString(2, ordered.toString());
             ps.setArray(3, ps.getConnection().createArrayOf("text", probes));
         }, (r, i) -> new Hit(new BookMatchInfo(r.getLong("book_id"), r.getString("registration_no"),
-                r.getString("title"), r.getString("classification_no"), r.getString("book_symbol"),
-                r.getString("copy_number"), r.getObject("expected_shelf_id", Long.class),
+                r.getString("title"), r.getString("call_number_raw"), r.getString("classification_no"),
+                r.getString("book_symbol"), r.getString("copy_number"), r.getObject("expected_shelf_id", Long.class),
                 LifecycleStatus.valueOf(r.getString("lifecycle_status"))),
-                r.getString("call_number_raw"), r.getBigDecimal("score")));
+                r.getBigDecimal("score")));
         if (hits.isEmpty()) return MatchResult.noMatch(List.of());
-        Hit first = hits.get(0);
-        if (hits.size() > 1 && !COPY.matcher(normalized).find() && hits.stream().allMatch(hit ->
-                hit.callNumber().equals(first.callNumber()) && normalize(hit.book().title()).equals(normalize(first.book().title())))) {
-            List<Hit> preferred = hits.stream().filter(hit -> prefers(hit.book().copyNumber(), partialCopyMark)).toList();
-            if (!preferred.isEmpty()) hits = preferred;
+        if (hits.size() > 1) hits = resolveCopies(hits, normalized, partialCopyMark);
+        // 남은 동점 후보 중 임의로 고른 도서는 주변 도서의 순서 판정까지 왜곡한다.
+        if (hits.size() > 1) {
+            List<MatchResult.Candidate> candidates = new ArrayList<>();
+            for (Hit hit : hits.subList(0, Math.min(hits.size(), BookMatcher.MAX_CANDIDATES))) {
+                // 원문 점수만으로는 어떤 청구기호 구성 요소가 일치했는지 알 수 없다.
+                candidates.add(new MatchResult.Candidate(candidates.size() + 1, hit.book(), null));
+            }
+            return MatchResult.ambiguous(candidates);
         }
         Hit selected = hits.get(0);
         return new MatchResult(MatchResult.Outcome.MATCHED, selected.book(), selected.score(), List.of());
     }
 
-    private static boolean prefers(String copy, String suffix) {
-        if (suffix == null) return copy == null || copy.isBlank();
-        var m = COPY.matcher(copy == null ? "" : copy.strip());
-        return m.matches() && suffix.equals("." + m.group(1));
+    private static List<Hit> resolveCopies(List<Hit> hits, String text, String partialCopyMark) {
+        BookMatchInfo first = hits.get(0).book();
+        String call = ShelfOrderKey.of(first).callNumber();
+        String title = normalize(first.title());
+        if (!hits.stream().allMatch(hit -> normalize(hit.book().title()).equals(title)
+                && ShelfOrderKey.of(hit.book()).callNumber().equals(call))) return hits;
+
+        var fullCopy = COPY.matcher(text);
+        String hint = partialCopyMark;
+        if (fullCopy.find()) {
+            hint = "." + fullCopy.group(1);
+            if (fullCopy.find()) return hits;
+        }
+        List<Hit> preferred = new ArrayList<>();
+        for (Hit hit : hits) {
+            if (ShelfOrderKey.of(hit.book()).matchesCopyHint(hint)) preferred.add(hit);
+        }
+        return preferred.isEmpty() ? hits : preferred;
     }
 
     private static String normalize(String text) {
