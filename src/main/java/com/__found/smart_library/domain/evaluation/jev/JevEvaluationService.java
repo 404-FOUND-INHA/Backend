@@ -77,15 +77,7 @@ public class JevEvaluationService {
     }
 
     public JevEvaluationResponse evaluateSession(Long sessionId, ProgressListener listener) {
-        if (!properties.enabled()) {
-            throw new BusinessException(ErrorCode.JEV_NOT_CONFIGURED);
-        }
-        ScanSession session = scanSessionRepository.findById(sessionId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
-        if (session.getStatus() != ScanSessionStatus.COMPLETED) {
-            throw new BusinessException(ErrorCode.JEV_SESSION_NOT_COMPLETED);
-        }
-
+        validate(sessionId);
         if (!runningSessions.add(sessionId)) {
             throw new BusinessException(ErrorCode.JEV_EVALUATION_IN_PROGRESS);
         }
@@ -93,6 +85,32 @@ public class JevEvaluationService {
             return evaluateBooks(sessionId, listener);
         } finally {
             runningSessions.remove(sessionId);
+        }
+    }
+
+    /** 진행 중 표시를 먼저 선점한다. 이미 진행 중이면 false. 선점했으면 {@link #evaluateClaimed} 후 {@link #release} 로 반드시 해제한다. */
+    public boolean tryClaim(Long sessionId) {
+        return runningSessions.add(sessionId);
+    }
+
+    public void release(Long sessionId) {
+        runningSessions.remove(sessionId);
+    }
+
+    /** {@link #tryClaim} 으로 이미 선점한 회차를 평가한다(해제는 호출한 쪽 책임). */
+    public JevEvaluationResponse evaluateClaimed(Long sessionId) {
+        validate(sessionId);
+        return evaluateBooks(sessionId, ProgressListener.NOOP);
+    }
+
+    private void validate(Long sessionId) {
+        if (!properties.enabled()) {
+            throw new BusinessException(ErrorCode.JEV_NOT_CONFIGURED);
+        }
+        ScanSession session = scanSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
+        if (session.getStatus() != ScanSessionStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.JEV_SESSION_NOT_COMPLETED);
         }
     }
 

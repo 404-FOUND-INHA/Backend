@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.__found.smart_library.domain.evaluation.composite.CompositeEvaluationService;
 import com.__found.smart_library.domain.evaluation.jev.JevClient;
+import com.__found.smart_library.domain.evaluation.jev.JevEvaluationService;
 import com.__found.smart_library.domain.user.entity.AppUser;
 import com.__found.smart_library.domain.user.entity.UserRole;
 import com.__found.smart_library.domain.user.repository.AppUserRepository;
@@ -59,6 +60,8 @@ class EvaluationRunRaceTest {
     @Autowired PlatformTransactionManager txManager;
     @Autowired EvaluationRunReaper reaper;
     @Autowired EvaluationRunTracker tracker;
+    @Autowired EvaluationRunService runService;
+    @Autowired JevEvaluationService jevService;
 
     private final String prefix = "TX" + UUID.randomUUID().toString().substring(0, 8);
     private Long userId;
@@ -107,6 +110,40 @@ class EvaluationRunRaceTest {
         assertThat(e.getCause()).isInstanceOf(BusinessException.class);
         assertThat(((BusinessException) e.getCause()).getErrorCode()).isEqualTo(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
         assertThat(count("select count(*) from composite_evaluation_run where scan_session_id = ?", sid)).isZero();
+    }
+
+    @Test
+    @DisplayName("동기 JEV 가 활성 실행 검사 전에 락을 기다리는 사이 재시도가 커밋되면 EVAL_007 로 거부하고 선점을 남기지 않는다")
+    void syncJevRejectedWhenRetryCommitsWhileWaitingForLock() throws Exception {
+        Long sid = session();
+        Future<?>[] holder = new Future<?>[1];
+        new TransactionTemplate(txManager).executeWithoutResult(s -> {
+            advisoryLock.lock(CompositeEvaluationService.COMPOSITE_LOCK_NAMESPACE, String.valueOf(sid));
+            holder[0] = pool.submit(() -> runService.claimSyncJev(sid));
+            Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject(
+                    "select count(*) from pg_locks where locktype = 'advisory' and not granted", Long.class) >= 1);
+            runRepository.saveAndFlush(EvaluationRun.pending(sid, userId));
+        });
+
+        ExecutionException e = org.junit.jupiter.api.Assertions.assertThrows(ExecutionException.class,
+                () -> holder[0].get(10, TimeUnit.SECONDS));
+        assertThat(((BusinessException) e.getCause()).getErrorCode()).isEqualTo(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
+        assertThat(jevService.isRunning(sid)).isFalse();
+    }
+
+    @Test
+    @DisplayName("동기 JEV 가 먼저 선점했다면 재시도는 PENDING 을 만들지 않고 거부한다")
+    void retryRejectedWhileSyncJevClaimed() throws Exception {
+        Long sid = session();
+        runService.claimSyncJev(sid);
+        try {
+            BusinessException e = org.junit.jupiter.api.Assertions.assertThrows(BusinessException.class,
+                    () -> runService.retry(sid, userId));
+            assertThat(e.getErrorCode()).isEqualTo(ErrorCode.JEV_EVALUATION_IN_PROGRESS);
+            assertThat(count("select count(*) from evaluation_run where scan_session_id = ?", sid)).isZero();
+        } finally {
+            jevService.release(sid);
+        }
     }
 
     @Test

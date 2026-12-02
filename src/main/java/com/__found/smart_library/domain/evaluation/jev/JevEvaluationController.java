@@ -22,7 +22,12 @@ public class JevEvaluationController {
     @PostMapping("/jev-evaluations")
     @PreAuthorize("hasRole('LIBRARIAN')")
     public ApiResponse<JevEvaluationResponse> evaluate(@PathVariable Long sessionId) {
-        evaluationRunService.assertNoActiveRun(sessionId);   // 자동(비동기) 평가가 진행 중이면 중복 호출하지 않는다
-        return ApiResponse.ok(jevEvaluationService.evaluateSession(sessionId));
+        // 자동(비동기) 평가가 진행 중이면 막고, 같은 락 안에서 진행 중 표시를 선점해 retry 와의 경합을 없앤다
+        evaluationRunService.claimSyncJev(sessionId);
+        try {
+            return ApiResponse.ok(jevEvaluationService.evaluateClaimed(sessionId));
+        } finally {
+            jevEvaluationService.release(sessionId);
+        }
     }
 }

@@ -133,6 +133,28 @@ public class EvaluationRunService {
         }
     }
 
+    /**
+     * 동기 JEV 평가의 진입을 직렬화한다. retry·종합 평가와 같은 락 안에서 활성 실행을 확인하고 진행 중 표시를 선점하므로,
+     * 검사 직후 retry 가 PENDING 을 커밋하거나 반대로 동기 평가가 JEV 를 먼저 시작하는 틈이 없다.
+     * 선점에 성공하면 호출한 쪽이 평가 후 {@code jevService.release} 로 해제해야 한다.
+     */
+    @Transactional
+    public void claimSyncJev(Long sessionId) {
+        advisoryLock.lock(CompositeEvaluationService.COMPOSITE_LOCK_NAMESPACE, String.valueOf(sessionId));
+        assertNoActiveRun(sessionId);
+        if (!jevService.tryClaim(sessionId)) {
+            throw new BusinessException(ErrorCode.JEV_EVALUATION_IN_PROGRESS);
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    jevService.release(sessionId);   // 커밋되지 않았으면 선점을 되돌린다
+                }
+            }
+        });
+    }
+
     /** 종합 평가를 다시 실행해도 되는지: 비동기 평가가 진행 중이 아니고, 폐기 조치가 저장되지 않은 회차여야 한다. */
     @Transactional(readOnly = true)
     public void assertReevaluable(Long sessionId) {
