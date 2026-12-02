@@ -29,6 +29,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -90,6 +92,32 @@ public class BookService {
 
     @Transactional
     public BookResponse create(BookCreateRequest request, Long actorId) {
+        try {
+            return registerBook(request, actorId);
+        } catch (DataIntegrityViolationException e) {
+            if (e.getCause() instanceof ConstraintViolationException constraint
+                    && "uk_book_registration_no".equals(constraint.getConstraintName())) {
+                throw new BusinessException(ErrorCode.BOOK_REGISTRATION_NO_DUPLICATED);
+            }
+            throw e;
+        }
+    }
+
+    @Transactional
+    public int createBatch(List<BookCreateRequest> books, Long actorId) {
+        for (int i = 0; i < books.size(); i++) {
+            BookCreateRequest book = books.get(i);
+            try {
+                create(book, actorId);
+            } catch (BusinessException e) {
+                throw new BusinessException(e.getErrorCode(),
+                        "%d번째 도서 (%s): %s".formatted(i + 1, book.registrationNo(), e.getMessage()));
+            }
+        }
+        return books.size();
+    }
+
+    private BookResponse registerBook(BookCreateRequest request, Long actorId) {
         String registrationNo = request.registrationNo().trim();
         if (bookRepository.existsByRegistrationNo(registrationNo)) {
             throw new BusinessException(ErrorCode.BOOK_REGISTRATION_NO_DUPLICATED);

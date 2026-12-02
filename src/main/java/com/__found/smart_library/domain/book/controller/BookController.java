@@ -1,5 +1,6 @@
 package com.__found.smart_library.domain.book.controller;
 
+import com.__found.smart_library.domain.book.dto.BookBatchCreateRequest;
 import com.__found.smart_library.domain.book.dto.BookCreateRequest;
 import com.__found.smart_library.domain.book.dto.BookHistoryResponse;
 import com.__found.smart_library.domain.book.dto.BookResponse;
@@ -60,6 +61,14 @@ public class BookController {
             @Valid @RequestBody BookCreateRequest request, @AuthenticationPrincipal Jwt jwt) {
         BookResponse response = bookService.create(request, AuthClaims.userId(jwt));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(response));
+    }
+
+    @PostMapping("/batch")
+    @PreAuthorize("hasRole('LIBRARIAN')")
+    public ResponseEntity<ApiResponse<Integer>> createBatch(
+            @Valid @RequestBody BookBatchCreateRequest request, @AuthenticationPrincipal Jwt jwt) {
+        int count = bookService.createBatch(request.books(), AuthClaims.userId(jwt));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(count));
     }
 
     @PatchMapping("/{bookId}")
