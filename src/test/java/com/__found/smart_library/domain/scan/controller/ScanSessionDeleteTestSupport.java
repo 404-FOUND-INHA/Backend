@@ -100,6 +100,7 @@ abstract class ScanSessionDeleteTestSupport {
         jdbc.update("delete from work_task where instruction like ?", z);
         jdbc.update("delete from book_condition_report where book_id in (" + books + ")", z);
         jdbc.update("delete from loan where book_id in (" + books + ")", z);
+        jdbc.update("delete from evaluation_run where scan_session_id in (" + sessions + ")", z);
         jdbc.update("delete from scan_session_assignee where scan_session_id in (" + sessions + ")", z);
         jdbc.update("delete from review where observation_id in (select observation_id from book_observation "
                 + "where scan_session_id in (" + sessions + "))", z);
@@ -110,6 +111,7 @@ abstract class ScanSessionDeleteTestSupport {
         jdbc.update("delete from scan_session where target_area like ?", z);
         // 자료실이 없는 회차(target_area null)는 prefix 로 찾을 수 없어 추적한 ID 로 지운다.
         for (Long id : sessionIds) {
+            jdbc.update("delete from evaluation_run where scan_session_id = ?", id);
             jdbc.update("delete from scan_session_shelf where scan_session_id = ?", id);
             jdbc.update("delete from scan_session where scan_session_id = ?", id);
         }

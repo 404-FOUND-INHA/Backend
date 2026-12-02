@@ -12,6 +12,10 @@ public interface EvaluationRunRepository extends JpaRepository<EvaluationRun, Lo
 
     Optional<EvaluationRun> findFirstByScanSessionIdOrderByIdDesc(Long scanSessionId);
 
+    /** 마지막 갱신이 기준 시각보다 오래된, 주어진 상태의 실행. */
+    java.util.List<EvaluationRun> findByStatusInAndUpdatedAtBefore(Collection<EvaluationRunStatus> statuses,
+                                                                  LocalDateTime cutoff);
+
     boolean existsByScanSessionIdAndStatusIn(Long scanSessionId, Collection<EvaluationRunStatus> statuses);
 
     /** 서버 재시작으로 끝나지 못한 평가를 실패 처리한다. 반환값은 바꾼 행 수. */

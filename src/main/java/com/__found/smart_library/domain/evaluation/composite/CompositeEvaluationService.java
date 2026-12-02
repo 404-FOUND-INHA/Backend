@@ -18,6 +18,8 @@ import com.__found.smart_library.domain.evaluation.metric.CriterionScore;
 import com.__found.smart_library.domain.evaluation.repository.BookEvaluationRepository;
 import com.__found.smart_library.domain.evaluation.repository.CompositeEvaluationRunRepository;
 import com.__found.smart_library.domain.evaluation.repository.EvaluationCriterionResultRepository;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRunRepository;
+import com.__found.smart_library.domain.evaluation.run.EvaluationRunStatus;
 import com.__found.smart_library.domain.evaluation.service.EvaluationSettingsService;
 import com.__found.smart_library.domain.evaluation.service.SessionBookResolver;
 import com.__found.smart_library.domain.scan.entity.ScanSession;
@@ -73,12 +75,27 @@ public class CompositeEvaluationService {
     private final EvaluationCriterionResultRepository criterionResultRepository;
     private final AuditLogRepository auditLogRepository;
     private final DisposalDecisionRepository disposalDecisionRepository;
+    private final EvaluationRunRepository evaluationRunRepository;
     private final PostgresAdvisoryLock advisoryLock;
     private final CompositeScoreCalculator calculator;
     private final Clock clock;
 
+    /**
+     * 동기 평가 요청(사서가 직접 호출). 비동기 평가가 진행 중이면 겹쳐 실행하지 않는다. 확인은 회차 락 안에서 하므로,
+     * 컨트롤러의 사전 검사 직후에 재시도가 커밋되어도 거부된다.
+     */
     @Transactional
     public CompositeEvaluationResponse evaluateSession(Long sessionId, Long actorId) {
+        return evaluate(sessionId, actorId, true);
+    }
+
+    /** 비동기 평가가 자기 실행 안에서 부른다. 자신이 진행 중인 실행이므로 진행 중 여부는 보지 않는다. */
+    @Transactional
+    public CompositeEvaluationResponse evaluateForRun(Long sessionId, Long actorId) {
+        return evaluate(sessionId, actorId, false);
+    }
+
+    private CompositeEvaluationResponse evaluate(Long sessionId, Long actorId, boolean rejectWhenRunActive) {
         ScanSession session = scanSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
         if (session.getStatus() != ScanSessionStatus.COMPLETED) {
@@ -86,9 +103,12 @@ public class CompositeEvaluationService {
         }
         advisoryLock.lock(COMPOSITE_LOCK_NAMESPACE, String.valueOf(sessionId));
         // 락을 잡은 뒤 다시 확인한다: 폐기 조치가 저장된 회차를 다시 계산하면 조치 당시의 점수·후보 상태가 바뀐다.
-        // (진행 중 평가 여부는 여기서 보지 않는다. 비동기 평가 자신이 이 메서드를 호출한다.)
         if (disposalDecisionRepository.existsByScanSessionId(sessionId)) {
             throw new BusinessException(ErrorCode.EVALUATION_LOCKED_BY_DISPOSAL);
+        }
+        if (rejectWhenRunActive && evaluationRunRepository.existsByScanSessionIdAndStatusIn(sessionId,
+                EvaluationRunStatus.ACTIVE_STATUSES)) {
+            throw new BusinessException(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
         }
 
         EvaluationSettingsResponse settings = settingsService.getActive();

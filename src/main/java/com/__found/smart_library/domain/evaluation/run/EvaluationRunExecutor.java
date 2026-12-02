@@ -36,6 +36,7 @@ public class EvaluationRunExecutor {
 
     private final EvaluationRunRepository runRepository;
     private final EvaluationRunProgress progress;
+    private final EvaluationRunTracker tracker;
     private final SessionBookResolver sessionBookResolver;
     private final BookEvaluationRepository evaluationRepository;
     private final JevEvaluationService jevService;
@@ -44,6 +45,14 @@ public class EvaluationRunExecutor {
 
     @Async(AsyncConfig.EVALUATION_EXECUTOR)
     public void execute(Long runId) {
+        try {
+            doExecute(runId);
+        } finally {
+            tracker.end(runId);
+        }
+    }
+
+    private void doExecute(Long runId) {
         EvaluationRun run;
         try {
             run = loadWithRetry(runId);
@@ -74,7 +83,7 @@ public class EvaluationRunExecutor {
             }
 
             progress.update(runId, EvaluationRun::toComposite);
-            CompositeEvaluationResponse composite = compositeService.evaluateSession(sessionId, actorId);
+            CompositeEvaluationResponse composite = compositeService.evaluateForRun(sessionId, actorId);
             progress.update(runId, r -> r.completeComposite(composite.total(), composite.notEvaluable(),
                     composite.disposalReview(), failures, LocalDateTime.now(clock)));
         } catch (Exception e) {

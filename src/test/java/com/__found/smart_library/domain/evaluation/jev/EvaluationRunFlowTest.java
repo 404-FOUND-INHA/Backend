@@ -112,18 +112,21 @@ class EvaluationRunFlowTest {
             return JevEvaluationApiTest.validResponse();
         });
 
-        assertThat(status(sid).get("status").asString()).isEqualTo("NOT_STARTED");
-        postTo("/api/scan-sessions/" + sid + "/finalize").andReturn();   // 평가가 JEV 에서 막혀 있어도 즉시 반환된다
-        assertThat(scalar("select status from scan_session where scan_session_id = ?", sid)).isEqualTo("COMPLETED");
-        assertThat(entered.await(10, TimeUnit.SECONDS)).as("확정 이후 JEV 자동 호출").isTrue();
+        try {
+            assertThat(status(sid).get("status").asString()).isEqualTo("NOT_STARTED");
+            postTo("/api/scan-sessions/" + sid + "/finalize").andReturn();   // 평가가 JEV 에서 막혀 있어도 즉시 반환된다
+            assertThat(scalar("select status from scan_session where scan_session_id = ?", sid)).isEqualTo("COMPLETED");
+            assertThat(entered.await(10, TimeUnit.SECONDS)).as("확정 이후 JEV 자동 호출").isTrue();
 
-        JsonNode running = status(sid);
-        assertThat(running.get("sessionStatus").asString()).isEqualTo("COMPLETED");   // 회차는 COMPLETED, 평가는 진행 중
-        assertThat(running.get("status").asString()).isIn("PENDING", "RUNNING");
-        assertThat(running.get("stage").asString()).isEqualTo("JEV");
-        assertThat(running.get("totalBooks").asInt()).isEqualTo(2);
-        assertThat(running.get("processedBooks").asInt()).isZero();
-        release.countDown();
+            JsonNode running = status(sid);
+            assertThat(running.get("sessionStatus").asString()).isEqualTo("COMPLETED");   // 회차는 COMPLETED, 평가는 진행 중
+            assertThat(running.get("status").asString()).isIn("PENDING", "RUNNING");
+            assertThat(running.get("stage").asString()).isEqualTo("JEV");
+            assertThat(running.get("totalBooks").asInt()).isEqualTo(2);
+            assertThat(running.get("processedBooks").asInt()).isZero();
+        } finally {
+            release.countDown();   // 검증이 실패해도 JEV 대기를 풀어 스레드가 남지 않게 한다
+        }
 
         JsonNode done = awaitStatus(sid, n -> n.get("status").asString().equals("COMPLETED"));
         assertThat(done.get("totalBooks").asInt()).isEqualTo(2);

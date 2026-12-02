@@ -29,6 +29,7 @@ class EvaluationRunExecutorTest {
 
     @Mock EvaluationRunRepository runRepository;
     @Mock EvaluationRunProgress progress;
+    @Mock EvaluationRunTracker tracker;
     @Mock SessionBookResolver sessionBookResolver;
     @Mock BookEvaluationRepository evaluationRepository;
     @Mock JevEvaluationService jevService;
@@ -46,6 +47,18 @@ class EvaluationRunExecutorTest {
         verify(runRepository, times(3)).findById(7L);
         verify(progress).markFailed(eq(7L), any(), any());
         verify(jevService, never()).evaluateSession(any(), any());
+    }
+
+    @Test
+    @DisplayName("읽기 실패 뒤 실패 상태 저장까지 실패해도 예외를 던지지 않고 추적을 끝낸다(남은 행은 Reaper 가 정리)")
+    void failureToMarkFailedDoesNotPropagate() {
+        when(runRepository.findById(7L)).thenThrow(new DataAccessResourceFailureException("db down"));
+        org.mockito.Mockito.doThrow(new DataAccessResourceFailureException("db still down"))
+                .when(progress).markFailed(eq(7L), any(), any());
+
+        executor.execute(7L);
+
+        verify(tracker).end(7L);
     }
 
     @Test

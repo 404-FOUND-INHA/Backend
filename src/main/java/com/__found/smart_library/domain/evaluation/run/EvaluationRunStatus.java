@@ -11,6 +11,9 @@ public enum EvaluationRunStatus {
     PARTIALLY_FAILED,
     FAILED;
 
+    /** 진행 중(PENDING·RUNNING)인 상태들. */
+    public static final java.util.Set<EvaluationRunStatus> ACTIVE_STATUSES = java.util.EnumSet.of(PENDING, RUNNING);
+
     public boolean isActive() {
         return this == PENDING || this == RUNNING;
     }

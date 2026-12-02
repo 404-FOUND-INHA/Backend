@@ -13,7 +13,6 @@ import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.domain.evaluation.composite.CompositeEvaluationService;
 import com.__found.smart_library.global.exception.ErrorCode;
 import com.__found.smart_library.global.lock.PostgresAdvisoryLock;
-import java.util.EnumSet;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,10 +34,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Service
 public class EvaluationRunService {
 
-    private static final Set<EvaluationRunStatus> ACTIVE = EnumSet.of(EvaluationRunStatus.PENDING, EvaluationRunStatus.RUNNING);
-
     private final EvaluationRunRepository runRepository;
     private final EvaluationRunProgress progress;
+    private final EvaluationRunTracker tracker;
     private final EvaluationRunExecutor executor;
     private final ScanSessionRepository scanSessionRepository;
     private final SessionBookResolver sessionBookResolver;
@@ -50,13 +48,14 @@ public class EvaluationRunService {
     private final boolean autoStart;
 
     public EvaluationRunService(EvaluationRunRepository runRepository, EvaluationRunProgress progress,
-                                EvaluationRunExecutor executor, ScanSessionRepository scanSessionRepository,
+                                EvaluationRunTracker tracker, EvaluationRunExecutor executor, ScanSessionRepository scanSessionRepository,
                                 SessionBookResolver sessionBookResolver, BookEvaluationRepository evaluationRepository,
                                 JevEvaluationService jevService, JevProperties jevProperties,
                                 DisposalDecisionRepository disposalDecisionRepository, PostgresAdvisoryLock advisoryLock,
                                 @Value("${app.evaluation.auto-start:true}") boolean autoStart) {
         this.runRepository = runRepository;
         this.progress = progress;
+        this.tracker = tracker;
         this.executor = executor;
         this.scanSessionRepository = scanSessionRepository;
         this.sessionBookResolver = sessionBookResolver;
@@ -129,7 +128,7 @@ public class EvaluationRunService {
     /** 비동기 평가가 진행 중이면 기존 동기 평가 API 를 막는다(같은 도서를 두 번 평가하지 않도록). */
     @Transactional(readOnly = true)
     public void assertNoActiveRun(Long sessionId) {
-        if (runRepository.existsByScanSessionIdAndStatusIn(sessionId, ACTIVE)) {
+        if (runRepository.existsByScanSessionIdAndStatusIn(sessionId, EvaluationRunStatus.ACTIVE_STATUSES)) {
             throw new BusinessException(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
         }
     }
@@ -160,9 +159,11 @@ public class EvaluationRunService {
             public void afterCommit() {
                 // 이 시점은 이미 커밋된 트랜잭션이므로, 실패 상태는 REQUIRES_NEW 로 따로 저장해야 DB 에 반영된다.
                 // 어떤 경우에도 예외를 밖으로 던지지 않는다(이미 성공한 확정·재시도 응답에 영향을 주지 않는다).
+                tracker.begin(runId);
                 try {
                     executor.execute(runId);
                 } catch (Throwable e) {
+                    tracker.end(runId);
                     log.error("가치평가 실행을 시작하지 못했습니다 runId={}", runId, e);
                     try {
                         progress.markFailed(runId, "평가 작업을 시작하지 못했습니다. 재시도해 주세요.", null);
