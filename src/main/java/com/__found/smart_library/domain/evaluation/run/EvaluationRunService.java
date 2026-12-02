@@ -141,6 +141,13 @@ public class EvaluationRunService {
     @Transactional
     public void claimSyncJev(Long sessionId) {
         advisoryLock.lock(CompositeEvaluationService.COMPOSITE_LOCK_NAMESPACE, String.valueOf(sessionId));
+        // 확정 여부를 활성 실행보다 먼저 본다. 회차 확정은 상태 변경과 자동 평가 등록을 한 트랜잭션으로 커밋하므로,
+        // 확정을 봤다면 그 실행도 보이고, 확정 전이라면 여기서 거부된다(확정 직전에 선점해 자동 평가를 실패시키지 못한다).
+        ScanSession session = scanSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCAN_SESSION_NOT_FOUND));
+        if (session.getStatus() != ScanSessionStatus.COMPLETED) {
+            throw new BusinessException(ErrorCode.JEV_SESSION_NOT_COMPLETED);
+        }
         assertNoActiveRun(sessionId);
         if (!jevService.tryClaim(sessionId)) {
             throw new BusinessException(ErrorCode.JEV_EVALUATION_IN_PROGRESS);

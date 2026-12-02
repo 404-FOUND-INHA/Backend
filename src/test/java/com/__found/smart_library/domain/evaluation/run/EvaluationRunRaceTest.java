@@ -132,6 +132,30 @@ class EvaluationRunRaceTest {
     }
 
     @Test
+    @DisplayName("회차 확정이 커밋되기 전에는 동기 JEV 가 선점하지 못하고, 확정이 커밋되면 자동 평가 실행 때문에 EVAL_007 로 거부된다")
+    void syncJevCannotClaimBeforeFinalizeCommits() throws Exception {
+        Long sid = session();
+        jdbc.update("update scan_session set status = 'REVIEW' where scan_session_id = ?", sid);
+        Future<?>[] holder = new Future<?>[1];
+        new TransactionTemplate(txManager).executeWithoutResult(s -> {
+            // 회차 확정 트랜잭션: 상태 변경과 자동 평가 등록(PENDING)이 함께 커밋된다.
+            jdbc.update("update scan_session set status = 'COMPLETED' where scan_session_id = ?", sid);
+            runRepository.saveAndFlush(EvaluationRun.pending(sid, userId));
+            holder[0] = pool.submit(() -> runService.claimSyncJev(sid));
+            ExecutionException e = org.junit.jupiter.api.Assertions.assertThrows(ExecutionException.class,
+                    () -> holder[0].get(10, TimeUnit.SECONDS));
+            assertThat(((BusinessException) e.getCause()).getErrorCode())
+                    .isEqualTo(ErrorCode.JEV_SESSION_NOT_COMPLETED);
+            assertThat(jevService.isRunning(sid)).isFalse();
+        });
+
+        BusinessException e = org.junit.jupiter.api.Assertions.assertThrows(BusinessException.class,
+                () -> runService.claimSyncJev(sid));
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
+        assertThat(jevService.isRunning(sid)).isFalse();
+    }
+
+    @Test
     @DisplayName("동기 JEV 가 먼저 선점했다면 재시도는 PENDING 을 만들지 않고 거부한다")
     void retryRejectedWhileSyncJevClaimed() throws Exception {
         Long sid = session();
