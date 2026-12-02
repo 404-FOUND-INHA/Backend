@@ -85,8 +85,9 @@ public class BackendMetricService {
         }
         long loanRows = loanRepository.countSince(List.of(bookId), today.minusYears(years).atStartOfDay()).stream()
                 .findFirst().map(LoanCount::count).orElse(0L);
-        int copies = copyCounts(List.of(book)).getOrDefault(CallKey.of(book), 1L).intValue();
-        return new BookFacts(years, demandInput(book, loanRows, today).recentLoanCount(), Math.max(copies, 1));
+        int copies = copyCounts(List.of(book)).getOrDefault(CallKey.of(book), 0L).intValue();
+        // 점수 계산(calculate)과 달리 현재 사실이므로 최소 1권으로 보정하지 않는다(마지막 복본이 제적됐으면 0).
+        return new BookFacts(years, demandInput(book, loanRows, today).recentLoanCount(), copies);
     }
 
     /**

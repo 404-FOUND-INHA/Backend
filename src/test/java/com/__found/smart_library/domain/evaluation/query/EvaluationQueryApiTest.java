@@ -1,5 +1,6 @@
 package com.__found.smart_library.domain.evaluation.query;
 
+import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -286,6 +287,41 @@ class EvaluationQueryApiTest extends EvaluationQueryTestSupport {
         assertThat(facts.get("recentLoanYears").asInt()).isEqualTo(3);
         assertThat(facts.get("recentLoanCount").asInt()).isZero();
         assertThat(facts.get("copyCount").asInt()).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("표시용 기여도의 합이 종합 점수와 0.01 어긋나는 경우에도 반올림 전 값(exactContribution)의 합은 종합 점수와 일치한다")
+    void exactContributionSumMatchesFinalScore() throws Exception {
+        jdbc.update("update book_evaluation set evaluation_reason = ? where scan_session_id = ? and book_id = ? "
+                + "and evaluation_type = 'BACKEND'",
+                "종합 점수 16.70점으로 기준 점수 16.71점 미만이라 보존합니다. (평가 설정 v1)\n"
+                        + "기여도가 가장 큰 평가축: 중복성 16.67점\n"
+                        + "- 수요성 0.07점 × 0.5000 = 0.04점\n"
+                        + "- 중복성 33.33점 × 0.5000 = 16.67점",
+                sid, a);
+
+        JsonNode contributions = data(fetch(url("/books/" + a + "/evaluation")).andExpect(status().isOk()))
+                .get("contributions");
+
+        BigDecimal shown = BigDecimal.ZERO;
+        BigDecimal exact = BigDecimal.ZERO;
+        for (JsonNode c : contributions) {
+            shown = shown.add(c.get("contribution").decimalValue());
+            exact = exact.add(c.get("exactContribution").decimalValue());
+        }
+        assertThat(shown).isEqualByComparingTo("16.71");   // 표시값의 합은 종합 점수와 다르게 보인다
+        assertThat(exact.setScale(2, java.math.RoundingMode.HALF_UP)).isEqualByComparingTo("16.70");
+        assertThat(contributions.get(0).get("exactContribution").decimalValue()).isEqualByComparingTo("0.035");
+    }
+
+    @Test
+    @DisplayName("제적된 도서의 현재 복본 수는 보정 없이 0이다")
+    void disposedBookHasNoCurrentCopies() throws Exception {
+        jdbc.update("update book set lifecycle_status = 'DISPOSED' where book_id = ?", a);
+
+        JsonNode facts = data(fetch(url("/books/" + a + "/evaluation")).andExpect(status().isOk())).get("facts");
+
+        assertThat(facts.get("copyCount").asInt()).isZero();
     }
 
     @Test

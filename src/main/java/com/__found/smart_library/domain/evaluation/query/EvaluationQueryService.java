@@ -127,7 +127,8 @@ public class EvaluationQueryService {
                         jev.getEvaluatedAt()),
                 axes,
                 parsed.lines().stream().map(l -> new EvaluationDetailResponse.Contribution(l.criterionType(),
-                        l.score(), l.weight(), l.contribution(), l.basis())).toList(),
+                        l.score(), l.weight(), l.contribution(),
+                        l.score() == null ? null : l.score().multiply(l.weight()), l.basis())).toList(),
                 facts == null ? null : new EvaluationDetailResponse.Facts(facts.recentLoanYears(),
                         facts.recentLoanCount(), facts.copyCount()));
     }
