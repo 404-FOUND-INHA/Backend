@@ -63,6 +63,10 @@ public enum ErrorCode {
 
     // Missing (소재불명 후보)
     MISSING_CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND, "MISSING_001", "소재불명 후보를 찾을 수 없습니다."),
+    MISSING_BOOK_NO_EXPECTED_SHELF(HttpStatus.CONFLICT, "MISSING_002", "정상 배치 서가가 없는 도서라 정상 배치 처리할 수 없습니다."),
+    MISSING_EXPECTED_SHELF_CHANGED(HttpStatus.CONFLICT, "MISSING_003", "후보가 만들어진 뒤 도서의 정상 배치 서가가 바뀌었습니다. 목록을 다시 조회해 주세요."),
+    MISSING_BOOK_NOT_RESTORABLE(HttpStatus.CONFLICT, "MISSING_004", "제적·대출 중·분실 처리된 도서는 정상 배치 처리할 수 없습니다."),
+    MISSING_CANDIDATE_OUTDATED(HttpStatus.CONFLICT, "MISSING_005", "더 최근 점검에서 해당 서가가 다시 확인되어 과거 회차의 후보로는 도서를 바꿀 수 없습니다."),
 
     // Evaluation (도서 평가)
     EVALUATION_INVALID_WEIGHTS(HttpStatus.BAD_REQUEST, "EVAL_001", "평가 가중치 설정이 올바르지 않습니다."),

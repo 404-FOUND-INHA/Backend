@@ -58,4 +58,17 @@ public interface ScanSessionShelfRepository extends JpaRepository<ScanSessionShe
     List<ShelfCheck> findCompletedChecks(@Param("shelfIds") Collection<Long> shelfIds,
                                          @Param("excludeSessionId") Long excludeSessionId,
                                          @Param("before") java.time.LocalDateTime before);
+
+    /** 기준 시각 뒤에 확정된 다른 회차가 이 서가를 점검(결과 수신)했는지. 과거 회차의 조치가 낡았는지 판단할 때 쓴다. */
+    @Query("""
+            select count(ss) > 0
+            from ScanSessionShelf ss join ScanSession s on s.id = ss.id.scanSessionId
+            where ss.id.shelfId = :shelfId
+              and ss.scanStatus = com.__found.smart_library.domain.scan.entity.ScanShelfStatus.RESULT_RECEIVED
+              and s.status = com.__found.smart_library.domain.scan.entity.ScanSessionStatus.COMPLETED
+              and s.id <> :excludeSessionId and s.finalizedAt > :after
+            """)
+    boolean existsCompletedCheckAfter(@Param("shelfId") Long shelfId,
+                                      @Param("excludeSessionId") Long excludeSessionId,
+                                      @Param("after") java.time.LocalDateTime after);
 }

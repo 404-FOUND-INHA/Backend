@@ -54,7 +54,7 @@ EC2 + Docker Compose 배포 절차는 [docs/DEPLOY.md](docs/DEPLOY.md) 를 본�
 | POST | `/api/scan-sessions/{id}/finalize` | 사서 (검토 완료·오배치 이동 완료 후 회차 확정, BOOK 반영. 이동 완료 도서는 정상 배치 서가로) |
 | POST | `/api/scan-sessions/{id}/jev-evaluations` | 사서 (점검 확정된 회차의 도서를 JEV 에 평가시켜 결과 저장, 재호출 안전) |
 | GET | `/api/scan-sessions/{id}/missing-candidates` | 로그인 (소재불명 후보 목록) |
-| PUT | `/api/missing-candidates/{id}/review` | 로그인 (현장 확인 결과 기록) |
+| PUT | `/api/missing-candidates/{id}/review` | 로그인 (현장 확인 결과 기록). `FOUND`(찾아서 정상 배치)는 사서만 가능하며 도서를 정상 배치 서가·정상 상태로 함께 바꾼다 |
 | POST | `/api/scan-sessions/{id}/evaluations` | 사서 (확정된 회차의 도서별 종합 점수·폐기 검토 후보 판정과 선정 근거 저장, 재실행 시 달라진 결과만 갱신) |
 | GET | `/api/scan-sessions/{id}/evaluations` | 로그인 (종합 평가 목록·현황, 판정·점수 필터, 점수 높은 순) |
 | GET | `/api/scan-sessions/{id}/disposal-candidates` | 로그인 (폐기 검토 후보 목록, 서가 위치 포함) |

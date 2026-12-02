@@ -273,13 +273,14 @@ class MissingCandidateTest {
                 shelfA, 2, "PENDING");
         em.flush();
 
-        JsonNode data = data(record(candidateId, "FOUND", "  3층 열람실 책상에 있음  ", auth("ROLE_STUDENT_WORKER"))
+        JsonNode data = data(record(candidateId, "FOUND", "  3층 열람실 책상에 있음  ", librarian())
                 .andExpect(status().isOk()));
         em.flush();
 
         assertThat(data.get("status").asString()).isEqualTo("FOUND");
         assertThat(data.get("note").asString()).isEqualTo("3층 열람실 책상에 있음");
         assertThat(data.get("reviewedBy").asLong()).isEqualTo(userId);
+        assertThat(data.get("reviewedByName").asString()).isEqualTo("테스터");
         assertThat(data.get("reviewedAt").isNull()).isFalse();
         assertThat(data.get("consecutiveMissingCount").asInt()).isEqualTo(2);
         Map<String, Object> row = jdbc.queryForMap("select * from missing_candidate where missing_id = ?",
@@ -337,6 +338,226 @@ class MissingCandidateTest {
                 candidateId)).isEqualTo("PENDING");
     }
 
+    // ---- FOUND: 도서 반영 ----
+
+    @Test
+    @DisplayName("FOUND 로 기록하면 도서가 정상 배치 서가에 놓이고 소재불명이 정상으로 바뀌며, 후보와 이력은 남는다")
+    void found_restoresBookAndKeepsCandidate() throws Exception {
+        Book book = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        placeAt(book, shelfB);
+        Long candidateId = candidate(sessionId, book, shelfA, 3, "PENDING");
+        em.flush();
+
+        JsonNode data = data(record(candidateId, "FOUND", "열람석에서 찾아 제자리에 꽂음", librarian())
+                .andExpect(status().isOk()));
+        em.flush();
+
+        assertThat(data.get("status").asString()).isEqualTo("FOUND");
+        assertThat(data.get("reviewedByName").asString()).isEqualTo("테스터");
+        assertThat(data.get("book").get("lifecycleStatus").asString()).isEqualTo("NORMAL");
+        assertThat(data.get("book").get("currentShelfId").asLong()).isEqualTo(shelfA.getId());
+        assertThat(data.get("book").get("currentShelfCode").asString()).isEqualTo(shelfA.getShelfCode());
+        Map<String, Object> bookRow = jdbc.queryForMap("select * from book where book_id = ?", book.getId());
+        assertThat(bookRow.get("current_shelf_id")).isEqualTo(shelfA.getId());
+        assertThat(bookRow.get("expected_shelf_id")).isEqualTo(shelfA.getId());
+        assertThat(bookRow.get("lifecycle_status")).isEqualTo("NORMAL");
+        assertThat(bookRow.get("loan_status")).isEqualTo("AVAILABLE");
+        // 후보와 산출 기록은 그대로: 같은 후보 1건, 연속 미발견 횟수와 생성 시각 유지, 회차 상태 불변
+        Map<String, Object> row = jdbc.queryForMap("select * from missing_candidate where missing_id = ?",
+                candidateId);
+        assertThat(row.get("consecutive_missing_count")).isEqualTo(3);
+        assertThat(row.get("scan_session_id")).isEqualTo(sessionId);
+        assertThat(row.get("expected_shelf_id")).isEqualTo(shelfA.getId());
+        assertThat(jdbc.queryForObject("select count(*) from missing_candidate where book_id = ?", Integer.class,
+                book.getId())).isEqualTo(1);
+        Map<String, Object> audit = jdbc.queryForMap("select * from audit_log where entity_type = 'BOOK' "
+                + "and entity_id = ?", book.getId());
+        assertThat(audit.get("action")).isEqualTo("STATUS_CHANGE");
+        assertThat(audit.get("actor_id")).isEqualTo(userId);
+        assertThat(audit.get("before_data").toString()).contains("MISSING").contains(shelfB.getShelfCode());
+        assertThat(audit.get("after_data").toString()).contains("NORMAL").contains(shelfA.getShelfCode());
+    }
+
+    @Test
+    @DisplayName("FOUND 는 훼손·예약 상태를 바꾸지 않고 위치만 바꾸며, 이미 정상 위치면 도서 이력을 남기지 않는다")
+    void found_keepsOtherStatesAndSkipsNoopAudit() throws Exception {
+        Book damaged = saveBook(shelfA, LifecycleStatus.DAMAGED, LoanStatus.RESERVED);
+        placeAt(damaged, shelfB);
+        Book already = saveBook(shelfA, LifecycleStatus.NORMAL, LoanStatus.AVAILABLE);
+        placeAt(already, shelfA);
+        Long damagedCandidate = candidate(sessionId, damaged, shelfA, 1, "PENDING");
+        Long alreadyCandidate = candidate(sessionId, already, shelfA, 1, "PENDING");
+        em.flush();
+
+        record(damagedCandidate, "FOUND", null, librarian()).andExpect(status().isOk());
+        record(alreadyCandidate, "FOUND", null, librarian()).andExpect(status().isOk());
+        em.flush();
+
+        Map<String, Object> row = jdbc.queryForMap("select * from book where book_id = ?", damaged.getId());
+        assertThat(row.get("current_shelf_id")).isEqualTo(shelfA.getId());
+        assertThat(row.get("lifecycle_status")).isEqualTo("DAMAGED");
+        assertThat(row.get("loan_status")).isEqualTo("RESERVED");
+        assertThat(jdbc.queryForObject("select action from audit_log where entity_type = 'BOOK' and entity_id = ?",
+                String.class, damaged.getId())).isEqualTo("UPDATE");
+        assertThat(jdbc.queryForObject("select count(*) from audit_log where entity_type = 'BOOK' "
+                + "and entity_id = ?", Integer.class, already.getId())).isZero();
+    }
+
+    @Test
+    @DisplayName("같은 FOUND 를 다시 저장해도 도서를 다시 바꾸지 않는다(이후에 옮겨진 위치를 덮어쓰지 않음)")
+    void found_duplicateSave_doesNotTouchBookAgain() throws Exception {
+        Book book = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        Long candidateId = candidate(sessionId, book, shelfA, 1, "PENDING");
+        em.flush();
+        record(candidateId, "FOUND", "찾음", librarian()).andExpect(status().isOk());
+        em.flush();
+
+        jdbc.update("update book set current_shelf_id = ?, version = version + 1 where book_id = ?",
+                shelfB.getId(), book.getId());   // 그 뒤 다른 경로로 옮겨짐
+        em.clear();
+        record(candidateId, "FOUND", "찾음", librarian()).andExpect(status().isOk());          // 변화 없음
+        record(candidateId, "FOUND", "찾음 - 메모 보강", librarian()).andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForObject("select current_shelf_id from book where book_id = ?", Long.class,
+                book.getId())).isEqualTo(shelfB.getId());
+        assertThat(jdbc.queryForObject("select count(*) from audit_log where entity_type = 'BOOK' "
+                + "and entity_id = ?", Integer.class, book.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from audit_log where entity_type = 'MISSING_CANDIDATE' "
+                + "and entity_id = ?", Integer.class, candidateId)).isEqualTo(2);   // 최초 + 메모 변경
+    }
+
+    @Test
+    @DisplayName("FOUND 로 반영할 수 없는 도서는 409 이고 후보와 도서가 모두 그대로다")
+    void found_blockedBooks_changeNothing() throws Exception {
+        Book noExpected = saveBook(null, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        Book disposed = saveBook(shelfA, LifecycleStatus.DISPOSED, LoanStatus.AVAILABLE);
+        Book onLoan = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.ON_LOAN);
+        Book lost = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.LOST);
+        Book movedExpected = saveBook(shelfB, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);   // 후보는 shelfA 기준
+        Long noExpectedC = candidate(sessionId, noExpected, shelfA, 1, "PENDING");
+        Long disposedC = candidate(sessionId, disposed, shelfA, 1, "PENDING");
+        Long onLoanC = candidate(sessionId, onLoan, shelfA, 1, "PENDING");
+        Long lostC = candidate(sessionId, lost, shelfA, 1, "PENDING");
+        Long movedC = candidate(sessionId, movedExpected, shelfA, 1, "PENDING");
+        em.flush();
+
+        assertError(record(noExpectedC, "FOUND", null, librarian()), 409, "MISSING_002");
+        assertError(record(disposedC, "FOUND", null, librarian()), 409, "MISSING_004");
+        assertError(record(onLoanC, "FOUND", null, librarian()), 409, "MISSING_004");
+        assertError(record(lostC, "FOUND", null, librarian()), 409, "MISSING_004");
+        assertError(record(movedC, "FOUND", null, librarian()), 409, "MISSING_003");
+        em.flush();
+
+        for (Long id : List.of(noExpectedC, disposedC, onLoanC, lostC, movedC)) {
+            assertThat(jdbc.queryForObject("select status from missing_candidate where missing_id = ?",
+                    String.class, id)).isEqualTo("PENDING");
+        }
+        assertThat(jdbc.queryForObject("select count(*) from audit_log where entity_type in ('BOOK', "
+                + "'MISSING_CANDIDATE') and entity_id in (?, ?, ?, ?, ?)", Integer.class, noExpected.getId(),
+                disposed.getId(), onLoan.getId(), lost.getId(), movedExpected.getId())).isZero();
+        assertThat(jdbc.queryForObject("select lifecycle_status from book where book_id = ?", String.class,
+                onLoan.getId())).isEqualTo("MISSING");
+    }
+
+    @Test
+    @DisplayName("더 최근 회차가 같은 서가를 점검했다면 과거 후보의 FOUND 는 409 이고, 점검하지 않았다면 반영된다")
+    void found_pastSession_onlyWhenNoLaterCheck() throws Exception {
+        finalizeAt(sessionId, LocalDateTime.now().minusDays(3));
+        addShelf(sessionId, shelfA, true);
+        addShelf(sessionId, shelfB, true);
+        Book staleBook = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        Book freshBook = saveBook(shelfB, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        placeAt(freshBook, shelfA);
+        Long staleC = candidate(sessionId, staleBook, shelfA, 1, "PENDING");
+        Long freshC = candidate(sessionId, freshBook, shelfB, 1, "PENDING");
+        Long later = saveSession(LocalDateTime.now(), true);
+        addShelf(later, shelfA, true);   // 나중 회차는 shelfA 만 점검했다
+        finalizeAt(later, LocalDateTime.now().minusDays(1));
+        em.flush();
+
+        assertError(record(staleC, "FOUND", null, librarian()), 409, "MISSING_005");
+        record(freshC, "FOUND", null, librarian()).andExpect(status().isOk());
+        // 낡은 후보도 도서를 바꾸지 않는 종결(RESOLVED)과 확인 결과(NOT_FOUND)는 기록할 수 있다
+        record(staleC, "RESOLVED", "이후 점검에서 확인됨", librarian()).andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForObject("select current_shelf_id from book where book_id = ?", Long.class,
+                freshBook.getId())).isEqualTo(shelfB.getId());
+        assertThat(jdbc.queryForObject("select lifecycle_status from book where book_id = ?", String.class,
+                staleBook.getId())).isEqualTo("MISSING");
+        assertThat(jdbc.queryForObject("select status from missing_candidate where missing_id = ?", String.class,
+                staleC)).isEqualTo("RESOLVED");
+    }
+
+    @Test
+    @DisplayName("RESOLVED·NOT_FOUND·LOST_CANDIDATE 는 도서를 바꾸지 않는다")
+    void otherStatuses_doNotTouchBook() throws Exception {
+        Book book = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        placeAt(book, shelfB);
+        Long candidateId = candidate(sessionId, book, shelfA, 1, "PENDING");
+        em.flush();
+
+        for (String status : List.of("NOT_FOUND", "LOST_CANDIDATE", "RESOLVED")) {
+            record(candidateId, status, null, librarian()).andExpect(status().isOk());
+        }
+        em.flush();
+
+        Map<String, Object> row = jdbc.queryForMap("select * from book where book_id = ?", book.getId());
+        assertThat(row.get("current_shelf_id")).isEqualTo(shelfB.getId());
+        assertThat(row.get("lifecycle_status")).isEqualTo("MISSING");
+        assertThat(jdbc.queryForObject("select count(*) from audit_log where entity_type = 'BOOK' "
+                + "and entity_id = ?", Integer.class, book.getId())).isZero();
+    }
+
+    @Test
+    @DisplayName("근로생은 FOUND 를 기록할 수 없고(403), 그 밖의 확인 결과는 기록할 수 있다")
+    void found_requiresLibrarian() throws Exception {
+        Book book = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        Long candidateId = candidate(sessionId, book, shelfA, 1, "PENDING");
+        em.flush();
+
+        assertError(record(candidateId, "FOUND", null, auth("ROLE_STUDENT_WORKER")), 403, "COMMON_005");
+        record(candidateId, "NOT_FOUND", "서가 확인", auth("ROLE_STUDENT_WORKER")).andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForObject("select status from missing_candidate where missing_id = ?", String.class,
+                candidateId)).isEqualTo("NOT_FOUND");
+        assertThat(jdbc.queryForObject("select lifecycle_status from book where book_id = ?", String.class,
+                book.getId())).isEqualTo("MISSING");
+    }
+
+    @Test
+    @DisplayName("목록과 응답에 조치자 이름과 도서의 현재 서가·상태가 포함된다")
+    void list_includesReviewerNameAndBookState() throws Exception {
+        Book book = saveBook(shelfA, LifecycleStatus.MISSING, LoanStatus.AVAILABLE);
+        placeAt(book, shelfB);
+        Long candidateId = candidate(sessionId, book, shelfA, 1, "PENDING");
+        Book untouched = saveBook(shelfA, LifecycleStatus.NORMAL, LoanStatus.AVAILABLE);
+        candidate(sessionId, untouched, shelfA, 1, "PENDING");
+        em.flush();
+        record(candidateId, "FOUND", null, librarian()).andExpect(status().isOk());
+        em.flush();
+
+        JsonNode content = data(mockMvc.perform(get(listUrl()).with(librarian())).andExpect(status().isOk()))
+                .get("content");
+        JsonNode reviewed = null;
+        JsonNode pending = null;
+        for (JsonNode n : content) {
+            if (n.get("candidateId").asLong() == candidateId) {
+                reviewed = n;
+            } else {
+                pending = n;
+            }
+        }
+        assertThat(reviewed.get("reviewedByName").asString()).isEqualTo("테스터");
+        assertThat(reviewed.get("book").get("currentShelfCode").asString()).isEqualTo(shelfA.getShelfCode());
+        assertThat(reviewed.get("book").get("lifecycleStatus").asString()).isEqualTo("NORMAL");
+        assertThat(pending.get("reviewedBy").isNull()).isTrue();
+        assertThat(pending.get("reviewedByName").isNull()).isTrue();
+        assertThat(pending.get("book").get("currentShelfId").isNull()).isTrue();
+    }
+
     // ---- helpers ----
 
     private String listUrl() {
@@ -392,6 +613,12 @@ class MissingCandidateTest {
     private int countOf(Book book) {
         return jdbc.queryForObject("select consecutive_missing_count from missing_candidate "
                 + "where scan_session_id = ? and book_id = ?", Integer.class, sessionId, book.getId());
+    }
+
+    private void placeAt(Book book, Shelf shelf) {
+        jdbc.update("update book set current_shelf_id = ?, version = version + 1 where book_id = ?",
+                shelf.getId(), book.getId());
+        em.clear();
     }
 
     private Shelf saveShelf(String suffix) {

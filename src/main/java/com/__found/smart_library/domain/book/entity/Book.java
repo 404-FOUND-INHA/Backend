@@ -126,6 +126,15 @@ public class Book extends BaseEntity {
         }
     }
 
+    /**
+     * 소재불명 후보를 현장에서 찾아 정상 배치 서가에 둔 것으로 반영한다. 마지막 확인 서가를 정상 배치 서가로 바꾸고,
+     * 소재불명(MISSING)이던 도서는 정상(NORMAL)으로 되돌린다. 훼손 상태와 대출 상태는 바꾸지 않는다.
+     * 정상 배치 서가가 없으면 호출 측이 먼저 막아야 한다.
+     */
+    public void restoreToExpectedShelf() {
+        confirmAtShelf(this.expectedShelf);
+    }
+
     /** PATCH 용 부분 수정: null 로 들어온 값은 기존 값을 유지한다. registrationNo 는 바꿀 수 없다. */
     public void applyPatch(String isbn, String title, String author, String publisher, Integer publishedYear,
                            String edition, String callNumberRaw, String classificationNo, String bookSymbol,

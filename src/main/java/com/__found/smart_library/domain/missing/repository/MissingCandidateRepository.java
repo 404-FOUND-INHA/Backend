@@ -28,11 +28,14 @@ public interface MissingCandidateRepository extends JpaRepository<MissingCandida
     @Query(value = """
             select new com.__found.smart_library.domain.missing.repository.CandidateItemRow(
                 m.id, b.id, b.registrationNo, b.title, b.callNumberRaw,
+                b.lifecycleStatus, cs.id, cs.shelfCode,
                 s.id, s.shelfCode, m.consecutiveMissingCount,
-                m.status, m.reviewedBy, m.reviewedAt, m.note, m.createdAt)
+                m.status, m.reviewedBy, u.name, m.reviewedAt, m.note, m.createdAt)
             from MissingCandidate m
                 join Book b on b.id = m.bookId
+                left join b.currentShelf cs
                 left join Shelf s on s.id = m.expectedShelfId
+                left join AppUser u on u.id = m.reviewedBy
             where m.scanSessionId = :sessionId and (:status is null or m.status = :status)
             order by m.consecutiveMissingCount desc, m.id asc
             """,
@@ -46,11 +49,14 @@ public interface MissingCandidateRepository extends JpaRepository<MissingCandida
     @Query("""
             select new com.__found.smart_library.domain.missing.repository.CandidateItemRow(
                 m.id, b.id, b.registrationNo, b.title, b.callNumberRaw,
+                b.lifecycleStatus, cs.id, cs.shelfCode,
                 s.id, s.shelfCode, m.consecutiveMissingCount,
-                m.status, m.reviewedBy, m.reviewedAt, m.note, m.createdAt)
+                m.status, m.reviewedBy, u.name, m.reviewedAt, m.note, m.createdAt)
             from MissingCandidate m
                 join Book b on b.id = m.bookId
+                left join b.currentShelf cs
                 left join Shelf s on s.id = m.expectedShelfId
+                left join AppUser u on u.id = m.reviewedBy
             where m.id = :id
             """)
     Optional<CandidateItemRow> findItem(@Param("id") Long id);
