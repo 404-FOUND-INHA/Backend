@@ -39,6 +39,7 @@ class DisposalRunGateTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired AppUserRepository userRepository;
+    @Autowired com.__found.smart_library.domain.evaluation.composite.CompositeEvaluationService compositeService;
 
     private final String prefix = "DG" + UUID.randomUUID().toString().substring(0, 8);
     private Long userId;
@@ -105,6 +106,22 @@ class DisposalRunGateTest {
         assertThat(count("select count(*) from evaluation_run where scan_session_id = ?", legacy)).isZero();
         assertThat(jdbc.queryForObject("select candidate_status from book_evaluation where evaluation_id = ?",
                 String.class, evaluationId)).isEqualTo("DISPOSAL_REVIEW");
+        assertThat(jdbc.queryForObject("select final_score from book_evaluation where evaluation_id = ?",
+                BigDecimal.class, evaluationId)).isEqualByComparingTo("88.5");
+    }
+
+    @Test
+    @DisplayName("컨트롤러 사전 검사를 거치지 않아도 종합 평가는 락 안에서 폐기 조치를 다시 확인해 거부한다")
+    void compositeRechecksInsideLock() throws Exception {
+        Long sid = session();
+        Long evaluationId = candidate(sid);
+        run(sid, "COMPLETED");
+        decide(evaluationId).andExpect(status().isOk());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> compositeService.evaluateSession(sid, userId))
+                .isInstanceOf(com.__found.smart_library.global.exception.BusinessException.class)
+                .hasMessageContaining("폐기 조치가 저장된 회차");
+        assertThat(count("select count(*) from composite_evaluation_run where scan_session_id = ?", sid)).isZero();
         assertThat(jdbc.queryForObject("select final_score from book_evaluation where evaluation_id = ?",
                 BigDecimal.class, evaluationId)).isEqualByComparingTo("88.5");
     }

@@ -2,6 +2,7 @@ package com.__found.smart_library.domain.evaluation.composite;
 
 import com.__found.smart_library.domain.audit.entity.AuditLog;
 import com.__found.smart_library.domain.audit.repository.AuditLogRepository;
+import com.__found.smart_library.domain.disposal.repository.DisposalDecisionRepository;
 import com.__found.smart_library.domain.evaluation.composite.CompositeScoreCalculator.AxisScore;
 import com.__found.smart_library.domain.evaluation.composite.CompositeScoreCalculator.Outcome;
 import com.__found.smart_library.domain.evaluation.dto.CriterionWeight;
@@ -71,6 +72,7 @@ public class CompositeEvaluationService {
     private final CompositeEvaluationRunRepository runRepository;
     private final EvaluationCriterionResultRepository criterionResultRepository;
     private final AuditLogRepository auditLogRepository;
+    private final DisposalDecisionRepository disposalDecisionRepository;
     private final PostgresAdvisoryLock advisoryLock;
     private final CompositeScoreCalculator calculator;
     private final Clock clock;
@@ -83,6 +85,11 @@ public class CompositeEvaluationService {
             throw new BusinessException(ErrorCode.EVALUATION_SESSION_NOT_COMPLETED);
         }
         advisoryLock.lock(COMPOSITE_LOCK_NAMESPACE, String.valueOf(sessionId));
+        // 락을 잡은 뒤 다시 확인한다: 폐기 조치가 저장된 회차를 다시 계산하면 조치 당시의 점수·후보 상태가 바뀐다.
+        // (진행 중 평가 여부는 여기서 보지 않는다. 비동기 평가 자신이 이 메서드를 호출한다.)
+        if (disposalDecisionRepository.existsByScanSessionId(sessionId)) {
+            throw new BusinessException(ErrorCode.EVALUATION_LOCKED_BY_DISPOSAL);
+        }
 
         EvaluationSettingsResponse settings = settingsService.getActive();
         String profileVersion = settings.profileVersion() == null

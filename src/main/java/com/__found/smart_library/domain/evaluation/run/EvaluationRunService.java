@@ -10,7 +10,9 @@ import com.__found.smart_library.domain.scan.entity.ScanSession;
 import com.__found.smart_library.domain.scan.entity.ScanSessionStatus;
 import com.__found.smart_library.domain.scan.repository.ScanSessionRepository;
 import com.__found.smart_library.global.exception.BusinessException;
+import com.__found.smart_library.domain.evaluation.composite.CompositeEvaluationService;
 import com.__found.smart_library.global.exception.ErrorCode;
+import com.__found.smart_library.global.lock.PostgresAdvisoryLock;
 import java.util.EnumSet;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -44,13 +46,14 @@ public class EvaluationRunService {
     private final JevEvaluationService jevService;
     private final JevProperties jevProperties;
     private final DisposalDecisionRepository disposalDecisionRepository;
+    private final PostgresAdvisoryLock advisoryLock;
     private final boolean autoStart;
 
     public EvaluationRunService(EvaluationRunRepository runRepository, EvaluationRunProgress progress,
                                 EvaluationRunExecutor executor, ScanSessionRepository scanSessionRepository,
                                 SessionBookResolver sessionBookResolver, BookEvaluationRepository evaluationRepository,
                                 JevEvaluationService jevService, JevProperties jevProperties,
-                                DisposalDecisionRepository disposalDecisionRepository,
+                                DisposalDecisionRepository disposalDecisionRepository, PostgresAdvisoryLock advisoryLock,
                                 @Value("${app.evaluation.auto-start:true}") boolean autoStart) {
         this.runRepository = runRepository;
         this.progress = progress;
@@ -61,6 +64,7 @@ public class EvaluationRunService {
         this.jevService = jevService;
         this.jevProperties = jevProperties;
         this.disposalDecisionRepository = disposalDecisionRepository;
+        this.advisoryLock = advisoryLock;
         this.autoStart = autoStart;
     }
 
@@ -85,6 +89,9 @@ public class EvaluationRunService {
         if (session.getStatus() != ScanSessionStatus.COMPLETED) {
             throw new BusinessException(ErrorCode.EVALUATION_SESSION_NOT_COMPLETED);
         }
+        // 폐기 조치 저장(decide)과 같은 락을 조치 확인 전에 잡고, 평가 실행 저장이 커밋될 때까지 유지한다.
+        // 그래야 조치와 재평가 등록이 동시에 성공해 판정과 조치가 어긋나는 일이 없다.
+        advisoryLock.lock(CompositeEvaluationService.COMPOSITE_LOCK_NAMESPACE, String.valueOf(sessionId));
         EvaluationRun latest = runRepository.findFirstByScanSessionIdOrderByIdDesc(sessionId).orElse(null);
         if (latest != null && latest.getStatus().isActive()) {
             throw new BusinessException(ErrorCode.EVALUATION_RUN_IN_PROGRESS);
