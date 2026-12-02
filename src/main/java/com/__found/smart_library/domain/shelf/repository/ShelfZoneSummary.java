@@ -9,4 +9,8 @@ public interface ShelfZoneSummary {
     Integer getFloorNo();
 
     long getShelfCount();
+
+    String getCaptureShelfCode();
+
+    Integer getCaptureFloorNo();
 }

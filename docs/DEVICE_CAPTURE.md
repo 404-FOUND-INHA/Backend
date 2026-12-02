@@ -8,7 +8,7 @@
 2. 웹이 기존 사서용 `POST /api/scan-sessions`로 회차 이름과 자료실을 보낸다.
 3. Spring이 회차와 촬영 작업을 한 트랜잭션으로 저장한다. 5초 주기의 작업이 전용 ECS 서비스의 목표 태스크 수를 1로 맞춘다. 태스크가 실행 중이고 사설 OCR 서버의 `GET /ready`가 204를 반환하면 촬영을 허용한다. Python은 모델이 로드되고 Spring 전송 설정이 있을 때 준비 신호를 반환한다.
 4. 앱이 3초마다 `POST /api/device-capture/claim`을 보낸다. 장비 키와 설치별 UUID는 각각 `X-Device-Key`, `X-Device-Id` 헤더로 보낸다. 대기 중이면 204, 촬영 가능하면 200과 `sessionId`, `shelfCode`, 회차 전용 `uploadToken`을 받는다. 먼저 수신한 기기만 같은 명령을 다시 받을 수 있다.
-5. 앱이 한 번 찍은 JPEG를 `POST /ocr/scan/complete-session?scanSessionId=…&shelfCode=…`에 보낸다. OCR 서버는 왼쪽부터 읽은 결과와 `X-Capture-Token`을 기존 Vision 수신 API로 전달한다. Spring은 촬영한 서가에 관측을 저장하고 해당 서가를 `RESULT_RECEIVED`로 바꾼다. 앱은 HTTP 204를 받는다. 대상이 한 서가이면 회차는 `REVIEW`가 된다. 여러 서가이면 회차는 `IN_PROGRESS`, 나머지 서가는 `WAITING`으로 남는다.
+5. 앱이 한 번 찍은 JPEG를 `POST /ocr/scan/complete-session?scanSessionId=…&shelfCode=…`에 보낸다. OCR 서버는 왼쪽부터 읽은 결과와 `X-Capture-Token`을 기존 Vision 수신 API로 전달한다. Spring은 촬영한 서가에 관측을 저장하고 해당 서가를 `RESULT_RECEIVED`로 바꾼다. 앱은 HTTP 204를 받는다. 자동 촬영 회차의 점검 대상은 설정한 서가 한 곳이다. 결과가 저장되면 회차는 `REVIEW`가 되고 웹의 서가 탭에서 해당 서가의 결과를 볼 수 있다.
 6. Spring이 촬영 대상 서가의 저장 상태를 읽고 ECS 서비스의 목표 태스크 수를 0으로 되돌린다. 실행 및 대기 태스크가 모두 0이 되면 장비 작업을 완료 처리한다. 같은 사진의 재전송에는 기존 저장 결과를 사용한다.
 
 사서는 `GET /api/device-capture/jobs/{sessionId}`로 진행 상태를 확인할 수 있다. 15분 안에 결과가 들어오지 않거나 회차를 삭제하면 Spring이 태스크를 종료한다. 시간 초과 회차는 점검 결과 없이 `IN_PROGRESS`에 남는다. 새로 촬영하려면 해당 회차를 삭제하고 다시 시작한다. Spring이 재시작되면 DB에 남은 작업에서 이어서 ECS 상태를 맞춘다.

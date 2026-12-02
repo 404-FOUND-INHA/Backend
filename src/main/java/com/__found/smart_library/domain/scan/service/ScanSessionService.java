@@ -1,5 +1,6 @@
 package com.__found.smart_library.domain.scan.service;
 
+import com.__found.smart_library.domain.device.CaptureJobs;
 import com.__found.smart_library.domain.scan.dto.ScanRoomResponse;
 import com.__found.smart_library.domain.scan.dto.ScanSessionCreateRequest;
 import com.__found.smart_library.domain.scan.dto.ScanSessionResponse;
@@ -23,9 +24,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -49,15 +50,13 @@ public class ScanSessionService {
     private final ShelfRepository shelfRepository;
     private final PostgresAdvisoryLock advisoryLock;
     private final Clock clock;
-    private final ApplicationEventPublisher events;
-
-    public record Created(long sessionId) {}
+    private final Optional<CaptureJobs> captureJobs;
 
     /** 활성 자료실 목록(쿼리 1) + 미완료 회차가 있는 자료실(쿼리 2)을 조합한다. 자료실 수와 무관하게 쿼리는 2개. */
     public List<ScanRoomResponse> getRooms() {
         Set<String> openZones = new HashSet<>(
                 scanSessionRepository.findDistinctTargetAreasByStatusIn(ScanSessionStatus.OPEN_STATUSES));
-        return shelfRepository.summarizeActiveZones().stream()
+        return shelfRepository.summarizeActiveZones(captureJobs.map(CaptureJobs::shelfCode).orElse(null)).stream()
                 .map(zone -> ScanRoomResponse.of(zone, openZones.contains(zone.getZone())))
                 .toList();
     }
@@ -128,13 +127,12 @@ public class ScanSessionService {
 
         ScanSession session = scanSessionRepository.save(ScanSession.create(
                 request.sessionName(), request.zone(), request.plannedStartDate(), userId));
-        scanSessionShelfRepository.saveAll(shelves.stream()
+        List<Shelf> targets = captureJobs.map(jobs -> jobs.scheduleForRoom(session.getId(), shelves)).orElse(shelves);
+        scanSessionShelfRepository.saveAll(targets.stream()
                 .map(shelf -> ScanSessionShelf.waiting(session.getId(), shelf.getId()))
                 .toList());
 
-        events.publishEvent(new Created(session.getId()));
-
-        Integer floorNo = shelves.stream().map(Shelf::getFloorNo).filter(Objects::nonNull)
+        Integer floorNo = targets.stream().map(Shelf::getFloorNo).filter(Objects::nonNull)
                 .min(Integer::compare).orElse(null);
         return ScanSessionResponse.of(session, floorNo);
     }
