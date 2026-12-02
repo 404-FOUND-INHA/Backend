@@ -79,7 +79,8 @@ class MissingCandidateConcurrencyTest {
         if (requestThreadsStillRunning) {
             throw new IllegalStateException("요청 스레드가 종료되지 않아 DB 정리를 건너뜁니다. 잔여 데이터 prefix=" + prefix);
         }
-        jdbc.update("delete from audit_log where entity_type = 'MISSING_CANDIDATE' and entity_id = ?", candidateId);
+        // FOUND 는 도서 변경 이력(BOOK)도 남기므로 기록자가 만든 이력을 모두 지운다.
+        jdbc.update("delete from audit_log where actor_id = ?", userId);
         jdbc.update("delete from missing_candidate where missing_id = ?", candidateId);
         jdbc.update("delete from scan_session where target_area like ?", prefix + "%");
         jdbc.update("delete from book where registration_no like ?", prefix + "%");
