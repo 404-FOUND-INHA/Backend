@@ -12,7 +12,7 @@ import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.global.exception.ErrorCode;
 import com.__found.smart_library.global.lock.PostgresAdvisoryLock;
 import java.math.BigDecimal;
-import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -81,11 +81,14 @@ public class EvaluationSettingsService {
     Map<CriterionType, BigDecimal> validateWeights(List<CriterionWeight> items) {
         Map<CriterionType, BigDecimal> weights = new EnumMap<>(CriterionType.class);
         for (CriterionWeight item : items) {
+            if (!CriterionType.ACTIVE.contains(item.criterion())) {
+                throw invalid("현재 사용하지 않는 평가축입니다.");
+            }
             if (weights.put(item.criterion(), item.weight().setScale(4)) != null) {
                 throw invalid("평가축이 중복되었습니다: " + item.criterion());
             }
         }
-        for (CriterionType type : CriterionType.values()) {
+        for (CriterionType type : CriterionType.ACTIVE) {
             if (!weights.containsKey(type)) {
                 throw invalid("모든 평가축의 가중치가 필요합니다. 누락: " + type);
             }
@@ -101,14 +104,39 @@ public class EvaluationSettingsService {
         Map<CriterionType, BigDecimal> weights = new EnumMap<>(CriterionType.class);
         weightRepository.findByProfileVersion(profileVersion)
                 .forEach(w -> weights.put(w.getCriterionType(), w.getWeight()));
+        if (weights.remove(CriterionType.PHYSICAL_CONDITION) != null) {
+            normalizeLegacy(weights);
+        }
         return toResponse(weights);
     }
 
+    /** 과거 설정은 원본을 보존하고 조회할 때만 남은 비중을 만분율로 재배분한다. */
+    static void normalizeLegacy(Map<CriterionType, BigDecimal> weights) {
+        Map<CriterionType, Integer> units = new EnumMap<>(CriterionType.class);
+        CriterionType.ACTIVE.forEach(type -> units.put(type,
+                weights.getOrDefault(type, BigDecimal.ZERO).movePointRight(4).intValueExact()));
+        int total = units.values().stream().mapToInt(Integer::intValue).sum();
+        if (total == 0) {
+            CriterionType.ACTIVE.forEach(type -> weights.put(type, new BigDecimal("0.2500")));
+            return;
+        }
+        int remaining = 10000;
+        for (CriterionType type : CriterionType.ACTIVE) {
+            int share = units.get(type) * 10000 / total;
+            weights.put(type, BigDecimal.valueOf(share, 4));
+            remaining -= share;
+        }
+        CriterionType.ACTIVE.stream()
+                .sorted(Comparator.<CriterionType>comparingInt(type -> units.get(type) * 10000 % total).reversed())
+                .limit(remaining)
+                .forEach(type -> weights.merge(type, new BigDecimal("0.0001"), BigDecimal::add));
+    }
+
     private EvaluationSettingsResponse defaults() {
-        BigDecimal equal = BigDecimal.ONE.divide(BigDecimal.valueOf(CriterionType.values().length))
+        BigDecimal equal = BigDecimal.ONE.divide(BigDecimal.valueOf(CriterionType.ACTIVE.size()))
                 .setScale(4);
         Map<CriterionType, BigDecimal> weights = new EnumMap<>(CriterionType.class);
-        Arrays.stream(CriterionType.values()).forEach(type -> weights.put(type, equal));
+        CriterionType.ACTIVE.forEach(type -> weights.put(type, equal));
         return EvaluationSettingsResponse.defaults(DEFAULT_DISPOSAL_THRESHOLD, toResponse(weights));
     }
 

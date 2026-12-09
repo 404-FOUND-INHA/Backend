@@ -48,7 +48,7 @@ public final class CompositeReasonParser {
         }
         List<Line> lines = new ArrayList<>();
         for (String text : reason.lines().toList()) {
-            for (CriterionType type : CriterionType.values()) {
+            for (CriterionType type : CriterionType.ACTIVE) {
                 Line line = parseLine(type, text.strip());
                 if (line != null) {
                     lines.add(line);

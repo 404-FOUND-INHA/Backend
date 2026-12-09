@@ -3,14 +3,10 @@ package com.__found.smart_library.domain.evaluation.metric;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.__found.smart_library.domain.condition.entity.ConditionSeverity;
-import com.__found.smart_library.domain.condition.entity.ConditionType;
 import com.__found.smart_library.domain.evaluation.entity.CriterionType;
-import com.__found.smart_library.domain.evaluation.metric.BackendMetricCalculator.ConditionInput;
 import com.__found.smart_library.domain.evaluation.metric.BackendMetricCalculator.DemandInput;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -131,71 +127,6 @@ class BackendMetricCalculatorTest {
     }
 
     @Nested
-    @DisplayName("물리적 상태")
-    class Physical {
-
-        @Test
-        @DisplayName("오손 기록이 없으면 양호(0)이다")
-        void noReports_is0() {
-            CriterionScore s = calculator.physicalCondition(List.of());
-
-            assertThat(s.criterionType()).isEqualTo(CriterionType.PHYSICAL_CONDITION);
-            assertThat(s.normalizedScore()).isEqualByComparingTo("0.00");
-            assertThat(s.basis()).contains("오손 기록 없음");
-        }
-
-        @Test
-        @DisplayName("기록 1건은 심각도 점수 × 유형 계수이다")
-        void singleReport() {
-            assertThat(score(List.of(new ConditionInput(ConditionType.STAIN, ConditionSeverity.LOW))))
-                    .isEqualByComparingTo("18.00");
-            assertThat(score(List.of(new ConditionInput(ConditionType.TORN, ConditionSeverity.MEDIUM))))
-                    .isEqualByComparingTo("48.00");
-            assertThat(score(List.of(new ConditionInput(ConditionType.WATER_DAMAGE, ConditionSeverity.HIGH))))
-                    .isEqualByComparingTo("90.00");
-            assertThat(score(List.of(new ConditionInput(ConditionType.BINDING_DAMAGE, ConditionSeverity.HIGH))))
-                    .isEqualByComparingTo("90.00");
-        }
-
-        @Test
-        @DisplayName("심각도가 비어 있으면 기본 심각도(MEDIUM)로 계산한다")
-        void nullSeverity_usesDefault() {
-            assertThat(score(List.of(new ConditionInput(ConditionType.TORN, null)))).isEqualByComparingTo("48.00");
-
-            properties.getCondition().setDefaultSeverity(ConditionSeverity.HIGH);
-            assertThat(score(List.of(new ConditionInput(ConditionType.TORN, null)))).isEqualByComparingTo("72.00");
-        }
-
-        @Test
-        @DisplayName("여러 기록은 가장 나쁜 기록 + 추가 기록당 가산점이고 순서와 무관하다")
-        void multipleReports_worstPlusBonus() {
-            var low = new ConditionInput(ConditionType.STAIN, ConditionSeverity.LOW);
-            var medium = new ConditionInput(ConditionType.TORN, ConditionSeverity.MEDIUM);
-
-            CriterionScore a = calculator.physicalCondition(List.of(low, medium));
-            CriterionScore b = calculator.physicalCondition(List.of(medium, low));
-
-            assertThat(a.normalizedScore()).isEqualByComparingTo("53.00");   // 48 + 5
-            assertThat(b.normalizedScore()).isEqualByComparingTo("53.00");
-            assertThat(a.rawScore()).isEqualByComparingTo("48.00");
-            assertThat(a.basis()).contains("2건").contains("TORN/MEDIUM");
-        }
-
-        @Test
-        @DisplayName("점수는 100 을 넘지 않는다")
-        void cappedAt100() {
-            var worst = new ConditionInput(ConditionType.WATER_DAMAGE, ConditionSeverity.HIGH);
-
-            assertThat(score(List.of(worst, worst, worst, worst))).isEqualByComparingTo("100.00");   // 90 + 15
-            assertThat(score(List.of(worst, worst))).isEqualByComparingTo("95.00");
-        }
-
-        private BigDecimal score(List<ConditionInput> reports) {
-            return calculator.physicalCondition(reports).normalizedScore();
-        }
-    }
-
-    @Nested
     @DisplayName("중복성")
     class Duplication {
 
@@ -254,10 +185,6 @@ class BackendMetricCalculatorTest {
             assertInvalid(p -> p.getDemand().setLoanSaturation(0), "loan-saturation");
             assertInvalid(p -> p.getDemand().setRecencyWeight(d("0.5")), "합이 1");
             assertInvalid(p -> p.getDemand().setRecentLoanWeight(d("-0.1")), "0 이상");
-            assertInvalid(p -> p.getCondition().getSeverityScore().remove(ConditionSeverity.HIGH), "HIGH");
-            assertInvalid(p -> p.getCondition().getSeverityScore().put(ConditionSeverity.LOW, 101), "LOW");
-            assertInvalid(p -> p.getCondition().getTypeFactor().put(ConditionType.STAIN, d("1.5")), "STAIN");
-            assertInvalid(p -> p.getCondition().setExtraReportBonus(-1), "extra-report-bonus");
             assertInvalid(p -> p.getDuplication().setSaturationCopies(1), "saturation-copies");
         }
 

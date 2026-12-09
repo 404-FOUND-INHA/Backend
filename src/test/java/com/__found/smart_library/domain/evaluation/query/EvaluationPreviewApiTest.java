@@ -24,19 +24,18 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class EvaluationPreviewApiTest extends EvaluationQueryTestSupport {
 
     private static final String URL = "/api/evaluation/settings/preview";
-    private static final List<String> AXES = List.of("DEMAND", "RARITY", "DUPLICATION", "CONTENT_VALIDITY",
-            "PHYSICAL_CONDITION");
+    private static final List<String> AXES = List.of("DEMAND", "RARITY", "DUPLICATION", "CONTENT_VALIDITY");
 
     private Long sessionId;
 
     @BeforeEach
     void setUp() {
         createUser();
-        // 저장된 설정이 없으면 기본값(기준 50, 모두 0.2)이 현재 기준이다.
+        // 저장된 설정이 없으면 기본값(기준 50, 모두 0.25)이 현재 기준이다.
         jdbc.update("delete from evaluation_criterion_weight");
         jdbc.update("delete from evaluation_profile");
         sessionId = session();
-        // A: (80+90+70+50+60)/5 = 70, B: (40+50+30+10+20)/5 = 30, C: JEV 축 점수 없음
+        // 이전 오손 점수는 제외. A: 72.5, B: 32.5, C: JEV 축 점수 없음
         evaluated("A", new String[] {"80", "70", "60"}, new String[] {"90", "50"});
         evaluated("B", new String[] {"40", "30", "20"}, new String[] {"50", "10"});
         evaluated("C", new String[] {"60", "60", "60"}, null);
@@ -48,7 +47,7 @@ class EvaluationPreviewApiTest extends EvaluationQueryTestSupport {
     @DisplayName("같은 평가축 점수로 현재 기준과 요청 기준을 각각 계산하고 아무것도 저장하지 않는다")
     void preview_countsCurrentAndRequested() throws Exception {
         long profiles = jdbc.queryForObject("select count(*) from evaluation_profile", Long.class);
-        preview(body("25", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), sessionId), auth("ROLE_LIBRARIAN"))
+        preview(body("25", List.of("0.25", "0.25", "0.25", "0.25"), sessionId), auth("ROLE_LIBRARIAN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.sessionId").value(sessionId))
                 .andExpect(jsonPath("$.data.zone").value(prefix + "-Z"))
@@ -66,8 +65,8 @@ class EvaluationPreviewApiTest extends EvaluationQueryTestSupport {
     @Test
     @DisplayName("가중치가 0인 평가축은 점수가 없어도 계산하고, 기준 점수와 같으면 후보다")
     void preview_zeroWeightAxis_andBoundary() throws Exception {
-        // A: 80*.5+70*.25+60*.25 = 72.5, B: 32.5, C: 60(기준과 같음)
-        preview(body("60", List.of("0.5", "0", "0.25", "0", "0.25"), sessionId), auth("ROLE_STUDENT_WORKER"))
+        // A: 75, B: 35, C: 60(기준과 같음)
+        preview(body("60", List.of("0.5", "0", "0.5", "0"), sessionId), auth("ROLE_STUDENT_WORKER"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.preview.disposalReview").value(2))
                 .andExpect(jsonPath("$.data.preview.keep").value(1))
@@ -84,14 +83,14 @@ class EvaluationPreviewApiTest extends EvaluationQueryTestSupport {
                 + "where scan_session_id = ?", older);
         run(older, "2998-01-01 00:00:00");
         run(sessionId, "2998-06-01 00:00:00");
-        preview(body("50", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), null), auth("ROLE_LIBRARIAN"))
+        preview(body("50", List.of("0.25", "0.25", "0.25", "0.25"), null), auth("ROLE_LIBRARIAN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.sessionId").value(sessionId))
                 .andExpect(jsonPath("$.data.evaluatedBooks").value(3));
 
         // 실행 시각이 같으면 나중에 기록한 실행이다.
         run(older, "2998-06-01 00:00:00");
-        preview(body("50", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), null), auth("ROLE_LIBRARIAN"))
+        preview(body("50", List.of("0.25", "0.25", "0.25", "0.25"), null), auth("ROLE_LIBRARIAN"))
                 .andExpect(jsonPath("$.data.sessionId").value(older))
                 .andExpect(jsonPath("$.data.evaluatedBooks").value(1));
     }
@@ -99,17 +98,17 @@ class EvaluationPreviewApiTest extends EvaluationQueryTestSupport {
     @Test
     @DisplayName("가중치 오류는 400 EVAL_001, 없는 회차는 404, 미인증은 401이다")
     void preview_errors() throws Exception {
-        preview(body("50", List.of("0.3", "0.2", "0.2", "0.2", "0.2"), sessionId), auth("ROLE_LIBRARIAN"))
+        preview(body("50", List.of("0.3", "0.25", "0.25", "0.25"), sessionId), auth("ROLE_LIBRARIAN"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("EVAL_001"));
-        preview(body("100.5", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), sessionId), auth("ROLE_LIBRARIAN"))
+        preview(body("100.5", List.of("0.25", "0.25", "0.25", "0.25"), sessionId), auth("ROLE_LIBRARIAN"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON_001"));
-        preview(body("50", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), Long.MAX_VALUE), auth("ROLE_LIBRARIAN"))
+        preview(body("50", List.of("0.25", "0.25", "0.25", "0.25"), Long.MAX_VALUE), auth("ROLE_LIBRARIAN"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("SCAN_001"));
         mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON)
-                        .content(body("50", List.of("0.2", "0.2", "0.2", "0.2", "0.2"), sessionId)))
+                        .content(body("50", List.of("0.25", "0.25", "0.25", "0.25"), sessionId)))
                 .andExpect(status().isUnauthorized());
     }
 

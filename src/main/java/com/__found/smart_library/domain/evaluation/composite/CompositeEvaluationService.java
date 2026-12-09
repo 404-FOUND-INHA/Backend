@@ -46,7 +46,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 점검이 확정된 회차의 도서마다 JEV 결과(희소성·내용 유효성)와 Backend 지표(수요성·중복성·물리적 상태)를 지금 활성인
+ * 점검이 확정된 회차의 도서마다 JEV 결과(희소성·내용 유효성)와 Backend 지표(수요성·중복성)를 지금 활성인
  * 가중치로 합쳐 종합 평가(evaluation_type = BACKEND)를 저장한다. JEV 원본은 읽기만 하고 수정하지 않는다.
  *
  * <p>같은 회차·도서의 종합 평가는 현재 결과 1건만 두고 다시 실행하면 그 행을 갱신한다(가중치를 바꾸거나 JEV 결과가 뒤늦게

@@ -274,7 +274,7 @@ class EvaluationQueryApiTest extends EvaluationQueryTestSupport {
         assertThat(data.get("book").get("copyNumber").asString()).isEqualTo("C.2");
         assertThat(data.get("book").get("publishedYear").asInt()).isEqualTo(2008);
         JsonNode contributions = data.get("contributions");
-        assertThat(contributions).hasSize(3);
+        assertThat(contributions).hasSize(2);
         assertThat(contributions.get(0).get("criterionType").asString()).isEqualTo("DEMAND");
         assertThat(contributions.get(0).get("score").decimalValue()).isEqualByComparingTo("82");
         assertThat(contributions.get(0).get("weight").decimalValue()).isEqualByComparingTo("0.35");
@@ -282,7 +282,6 @@ class EvaluationQueryApiTest extends EvaluationQueryTestSupport {
         assertThat(contributions.get(0).get("basis").asString()).isEqualTo("최근 3년 대출 0건");
         assertThat(contributions.get(1).get("criterionType").asString()).isEqualTo("RARITY");
         assertThat(contributions.get(1).get("score").isNull()).isTrue();
-        assertThat(contributions.get(2).get("weight").decimalValue()).isEqualByComparingTo("0");
         JsonNode facts = data.get("facts");
         assertThat(facts.get("recentLoanYears").asInt()).isEqualTo(3);
         assertThat(facts.get("recentLoanCount").asInt()).isZero();
@@ -353,10 +352,10 @@ class EvaluationQueryApiTest extends EvaluationQueryTestSupport {
         assertThat(data.get("jev").get("modelVersion").asString()).isEqualTo("jev-1.14.0");
 
         JsonNode axes = data.get("axes");
-        assertThat(axes).hasSize(5);
+        assertThat(axes).hasSize(4);
         List<String> order = new ArrayList<>();
         axes.forEach(x -> order.add(x.get("criterionType").asString()));
-        assertThat(order).containsExactly("DEMAND", "RARITY", "DUPLICATION", "CONTENT_VALIDITY", "PHYSICAL_CONDITION");
+        assertThat(order).containsExactly("DEMAND", "RARITY", "DUPLICATION", "CONTENT_VALIDITY");
         JsonNode demand = axes.get(0);
         assertThat(demand.get("evaluatorType").asString()).isEqualTo("BACKEND");
         assertThat(demand.get("rawScore").decimalValue()).isEqualByComparingTo("2.00");

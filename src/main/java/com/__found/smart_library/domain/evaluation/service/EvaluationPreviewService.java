@@ -91,7 +91,8 @@ public class EvaluationPreviewService {
         for (EvaluationCriterionResult row : criterionResultRepository.findByEvaluationIdIn(bookByEvaluation.keySet())) {
             boolean fromJev = jevByEvaluation.containsKey(row.getEvaluationId());
             // JEV 평가의 축은 JEV 축만, 종합 평가의 축은 Backend 축만 쓴다(종합 평가 실행 때와 같은 출처).
-            if (row.getNormalizedScore() == null || fromJev != JEV_AXES.contains(row.getCriterionType())) {
+            if (!CriterionType.ACTIVE.contains(row.getCriterionType()) || row.getNormalizedScore() == null
+                    || fromJev != JEV_AXES.contains(row.getCriterionType())) {
                 continue;
             }
             byBook.get(bookByEvaluation.get(row.getEvaluationId()))

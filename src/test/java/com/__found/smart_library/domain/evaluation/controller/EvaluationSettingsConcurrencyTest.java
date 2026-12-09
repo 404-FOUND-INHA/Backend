@@ -40,9 +40,8 @@ class EvaluationSettingsConcurrencyTest {
     private static final int THREADS = 5;   // Hikari 풀(10)보다 작게 유지
     private static final String BODY = """
             {"disposalThreshold": 55,
-             "weights": [{"criterion":"DEMAND","weight":0.2},{"criterion":"RARITY","weight":0.2},
-                         {"criterion":"DUPLICATION","weight":0.2},{"criterion":"CONTENT_VALIDITY","weight":0.2},
-                         {"criterion":"PHYSICAL_CONDITION","weight":0.2}]}
+             "weights": [{"criterion":"DEMAND","weight":0.25},{"criterion":"RARITY","weight":0.25},
+                         {"criterion":"DUPLICATION","weight":0.25},{"criterion":"CONTENT_VALIDITY","weight":0.25}]}
             """;
 
     @Autowired MockMvc mockMvc;
@@ -86,7 +85,7 @@ class EvaluationSettingsConcurrencyTest {
     }
 
     @Test
-    @DisplayName("5개 동시 저장 요청이 모두 200이고, 버전은 겹치지 않으며, 활성 설정은 가중치 5개를 가진 1개뿐이다")
+    @DisplayName("5개 동시 저장 요청이 모두 200이고, 버전은 겹치지 않으며, 활성 설정은 가중치 4개를 가진 1개뿐이다")
     void update_fiveConcurrentSaves_oneActiveVersion() throws Exception {
         List<Integer> statuses = runConcurrently();
 
@@ -97,10 +96,10 @@ class EvaluationSettingsConcurrencyTest {
                 userId)).isEqualTo(THREADS);
         assertThat(count("select count(*) from evaluation_profile where is_active", new Object[0])).isEqualTo(1);
         assertThat(count("select count(*) from evaluation_criterion_weight where is_active", new Object[0]))
-                .isEqualTo(5);
+                .isEqualTo(4);
         assertThat(count("select count(*) from evaluation_criterion_weight w join evaluation_profile p "
                 + "on p.profile_version = w.profile_version where p.is_active and w.is_active", new Object[0]))
-                .isEqualTo(5);
+                .isEqualTo(4);
     }
 
     private List<Integer> runConcurrently() throws Exception {

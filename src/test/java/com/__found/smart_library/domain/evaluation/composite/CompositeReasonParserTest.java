@@ -17,13 +17,12 @@ class CompositeReasonParserTest {
     private final CompositeScoreCalculator calculator = new CompositeScoreCalculator();
 
     private static Map<CriterionType, BigDecimal> weights(String demand, String rarity, String duplication,
-                                                          String content, String physical) {
+                                                          String content) {
         Map<CriterionType, BigDecimal> map = new EnumMap<>(CriterionType.class);
         map.put(CriterionType.DEMAND, new BigDecimal(demand));
         map.put(CriterionType.RARITY, new BigDecimal(rarity));
         map.put(CriterionType.DUPLICATION, new BigDecimal(duplication));
         map.put(CriterionType.CONTENT_VALIDITY, new BigDecimal(content));
-        map.put(CriterionType.PHYSICAL_CONDITION, new BigDecimal(physical));
         return map;
     }
 
@@ -35,14 +34,13 @@ class CompositeReasonParserTest {
         scores.put(CriterionType.RARITY, new AxisScore(new BigDecimal("75"), "JEV 단계 3, 신뢰도 0.8200"));
         scores.put(CriterionType.DUPLICATION, new AxisScore(new BigDecimal("85"), "같은 청구기호의 도서 3권"));
         scores.put(CriterionType.CONTENT_VALIDITY, new AxisScore(new BigDecimal("68"), "JEV 단계 2"));
-        scores.put(CriterionType.PHYSICAL_CONDITION, new AxisScore(new BigDecimal("10"), "오손 기록 없음"));
 
-        var outcome = calculator.calculate(scores, weights("0.3500", "0.2500", "0.2000", "0.2000", "0"),
+        var outcome = calculator.calculate(scores, weights("0.3500", "0.2500", "0.2000", "0.2000"),
                 new BigDecimal("60"), "v7");
         var parsed = CompositeReasonParser.parse(outcome.reason());
 
         assertThat(parsed.threshold()).isEqualByComparingTo("60");
-        assertThat(parsed.lines()).hasSize(5);
+        assertThat(parsed.lines()).hasSize(4);
         Line demand = parsed.lines().get(0);
         assertThat(demand.criterionType()).isEqualTo(CriterionType.DEMAND);
         assertThat(demand.score()).isEqualByComparingTo("82");
@@ -52,9 +50,6 @@ class CompositeReasonParserTest {
         Line content = parsed.lines().get(3);
         assertThat(content.criterionType()).isEqualTo(CriterionType.CONTENT_VALIDITY);
         assertThat(content.weight()).isEqualByComparingTo("0.2");
-        Line physical = parsed.lines().get(4);
-        assertThat(physical.weight()).isEqualByComparingTo("0");
-        assertThat(physical.basis()).isEqualTo("오손 기록 없음");
         // 파서가 읽은 기여도의 합이 종합 점수와 같다(문장과 계산이 어긋나지 않았다).
         assertThat(parsed.lines().stream().map(Line::contribution).reduce(BigDecimal.ZERO, BigDecimal::add))
                 .isEqualByComparingTo(outcome.finalScore());
@@ -65,12 +60,12 @@ class CompositeReasonParserTest {
     void notEvaluable() {
         Map<CriterionType, AxisScore> scores = new EnumMap<>(CriterionType.class);
         scores.put(CriterionType.DEMAND, new AxisScore(new BigDecimal("40"), "대출 있음"));
-        var outcome = calculator.calculate(scores, weights("0.5", "0.5", "0", "0", "0"), new BigDecimal("60"), "v1");
+        var outcome = calculator.calculate(scores, weights("0.5", "0.5", "0", "0"), new BigDecimal("60"), "v1");
         var parsed = CompositeReasonParser.parse(outcome.reason());
 
         assertThat(outcome.finalScore()).isNull();
         assertThat(parsed.threshold()).isNull();
-        assertThat(parsed.lines()).hasSize(5);
+        assertThat(parsed.lines()).hasSize(4);
         Line rarity = parsed.lines().get(1);
         assertThat(rarity.criterionType()).isEqualTo(CriterionType.RARITY);
         assertThat(rarity.score()).isNull();

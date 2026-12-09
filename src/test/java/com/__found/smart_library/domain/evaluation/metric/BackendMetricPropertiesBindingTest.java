@@ -2,8 +2,6 @@ package com.__found.smart_library.domain.evaluation.metric;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.__found.smart_library.domain.condition.entity.ConditionSeverity;
-import com.__found.smart_library.domain.condition.entity.ConditionType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -27,7 +25,6 @@ class BackendMetricPropertiesBindingTest {
             BackendMetricProperties p = ctx.getBean(BackendMetricProperties.class);
             assertThat(p.getDemand().getWindowYears()).isEqualTo(3);
             assertThat(p.getDuplication().getSaturationCopies()).isEqualTo(4);
-            assertThat(p.getCondition().getSeverityScore().get(ConditionSeverity.HIGH)).isEqualTo(90);
         });
     }
 
@@ -36,19 +33,11 @@ class BackendMetricPropertiesBindingTest {
     void partialOverride() {
         runner.withPropertyValues(
                 "app.evaluation.metrics.demand.window-years=5",
-                "app.evaluation.metrics.condition.severity-score.high=100",
-                "app.evaluation.metrics.condition.type-factor.stain=0.5",
-                "app.evaluation.metrics.condition.default-severity=low",
                 "app.evaluation.metrics.duplication.saturation-copies=3").run(ctx -> {
             assertThat(ctx).hasNotFailed();
             BackendMetricProperties p = ctx.getBean(BackendMetricProperties.class);
             assertThat(p.getDemand().getWindowYears()).isEqualTo(5);
             assertThat(p.getDemand().getLoanSaturation()).isEqualTo(5);
-            assertThat(p.getCondition().getSeverityScore().get(ConditionSeverity.HIGH)).isEqualTo(100);
-            assertThat(p.getCondition().getSeverityScore().get(ConditionSeverity.LOW)).isEqualTo(30);
-            assertThat(p.getCondition().getTypeFactor().get(ConditionType.STAIN)).isEqualByComparingTo("0.5");
-            assertThat(p.getCondition().getTypeFactor().get(ConditionType.TORN)).isEqualByComparingTo("0.8");
-            assertThat(p.getCondition().getDefaultSeverity()).isEqualTo(ConditionSeverity.LOW);
             assertThat(p.getDuplication().getSaturationCopies()).isEqualTo(3);
         });
     }

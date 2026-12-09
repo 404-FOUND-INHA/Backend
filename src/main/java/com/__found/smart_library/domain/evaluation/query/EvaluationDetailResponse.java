@@ -12,7 +12,7 @@ import java.util.Map;
 
 /**
  * 도서 평가 상세. composite 는 Backend 종합 결과(선정 근거 포함)이고, axes 는 평가축별 결과이다.
- * 각 축의 evaluatorType 으로 JEV 원본(희소성·내용 유효성)과 Backend 계산(수요성·중복성·물리적 상태)을 구분한다.
+ * 각 축의 evaluatorType 으로 JEV 원본(희소성·내용 유효성)과 Backend 계산(수요성·중복성)을 구분한다.
  * jev 는 이 회차의 JEV 평가 정보이며 JEV 결과가 없으면 null 이다.
  */
 public record EvaluationDetailResponse(

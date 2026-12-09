@@ -117,7 +117,7 @@ class CompositeEvaluationConcurrencyTest {
                 + "and scan_session_id = ?", sessionId)).isEqualTo(BOOKS);
         assertThat(count("select count(*) from evaluation_criterion_result r join book_evaluation e "
                 + "on e.evaluation_id = r.evaluation_id where e.evaluation_type = 'BACKEND' "
-                + "and e.scan_session_id = ?", sessionId)).isEqualTo(BOOKS * 3L);
+                + "and e.scan_session_id = ?", sessionId)).isEqualTo(BOOKS * 2L);
         assertThat(count("select count(*) from audit_log where entity_type = 'BOOK_EVALUATION' "
                 + "and action = 'CREATE' and entity_id in (select evaluation_id from book_evaluation "
                 + "where scan_session_id = ?)", sessionId)).isEqualTo(BOOKS);
