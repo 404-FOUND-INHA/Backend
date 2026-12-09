@@ -46,7 +46,7 @@ public class CompositeScoreCalculator {
         List<Contribution> contributions = new ArrayList<>();
         List<CriterionType> missing = new ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO;
-        for (CriterionType type : CriterionType.values()) {
+        for (CriterionType type : CriterionType.ACTIVE) {
             BigDecimal weight = weights.getOrDefault(type, BigDecimal.ZERO);
             AxisScore axis = scores.get(type);
             if (axis == null) {

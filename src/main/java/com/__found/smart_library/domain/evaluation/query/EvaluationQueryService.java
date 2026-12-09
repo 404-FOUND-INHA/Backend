@@ -5,6 +5,7 @@ import com.__found.smart_library.domain.book.repository.BookRepository;
 import com.__found.smart_library.domain.evaluation.composite.CompositeReasonParser;
 import com.__found.smart_library.domain.evaluation.entity.BookEvaluation;
 import com.__found.smart_library.domain.evaluation.entity.CandidateStatus;
+import com.__found.smart_library.domain.evaluation.entity.CriterionType;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationCriterionResult;
 import com.__found.smart_library.domain.evaluation.entity.EvaluationType;
 import com.__found.smart_library.domain.evaluation.metric.BackendMetricService;
@@ -109,6 +110,7 @@ public class EvaluationQueryService {
         List<Long> evaluationIds = jev == null ? List.of(composite.getId()) : List.of(composite.getId(), jev.getId());
         List<EvaluationDetailResponse.Axis> axes = criterionResultRepository.findByEvaluationIdIn(evaluationIds)
                 .stream()
+                .filter(row -> CriterionType.ACTIVE.contains(row.getCriterionType()))
                 .sorted(Comparator.comparing(EvaluationCriterionResult::getCriterionType))
                 .map(EvaluationQueryService::toAxis)
                 .toList();

@@ -1,14 +1,11 @@
 package com.__found.smart_library.domain.evaluation.metric;
 
-import com.__found.smart_library.domain.condition.entity.ConditionSeverity;
-import com.__found.smart_library.domain.condition.entity.ConditionType;
 import com.__found.smart_library.domain.evaluation.entity.CriterionType;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -65,31 +62,6 @@ public class BackendMetricCalculator {
                 scale(clamp(score)), basis);
     }
 
-    /** 오손 기록 기반 물리적 상태. 기록이 없으면 양호(0)이다. */
-    public CriterionScore physicalCondition(List<ConditionInput> reports) {
-        if (reports.isEmpty()) {
-            return new CriterionScore(CriterionType.PHYSICAL_CONDITION, scale(BigDecimal.ZERO),
-                    scale(BigDecimal.ZERO), "오손 기록 없음");
-        }
-        BackendMetricProperties.Condition rule = properties.getCondition();
-        BigDecimal worst = BigDecimal.ZERO;
-        ConditionInput worstReport = null;
-        for (ConditionInput r : reports) {
-            ConditionSeverity severity = r.severity() != null ? r.severity() : rule.getDefaultSeverity();
-            BigDecimal s = BigDecimal.valueOf(rule.getSeverityScore().get(severity))
-                    .multiply(rule.getTypeFactor().get(r.type()));
-            if (worstReport == null || s.compareTo(worst) > 0) {
-                worst = s;
-                worstReport = new ConditionInput(r.type(), severity);
-            }
-        }
-        BigDecimal bonus = BigDecimal.valueOf((long) rule.getExtraReportBonus() * (reports.size() - 1));
-        BigDecimal score = clamp(worst.add(bonus));
-        String basis = "오손 기록 " + reports.size() + "건, 가장 심한 기록: " + worstReport.type() + "/"
-                + worstReport.severity();
-        return new CriterionScore(CriterionType.PHYSICAL_CONDITION, scale(worst.min(RAW_MAX)), scale(score), basis);
-    }
-
     /** 복본 수 기반 중복성. copyCount 는 자기 자신을 포함한 같은 청구기호의 도서 수(제적 제외)이다. */
     public CriterionScore duplication(int copyCount) {
         int saturation = properties.getDuplication().getSaturationCopies();
@@ -113,7 +85,4 @@ public class BackendMetricCalculator {
     public record DemandInput(int recentLoanCount, LocalDate lastLoanDate, int totalLoanCount) {
     }
 
-    /** 오손 기록 하나. severity 가 null 이면 설정의 기본 심각도를 쓴다. */
-    public record ConditionInput(ConditionType type, ConditionSeverity severity) {
-    }
 }

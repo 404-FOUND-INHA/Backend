@@ -40,7 +40,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 회차 종합 평가 API 테스트(롤백). 평가 설정은 테스트 안에서 직접 저장해 고정한다.
- * 도서는 대출·오손 기록이 없고 복본이 없어 Backend 지표가 수요성 100, 중복성 0, 물리적 상태 0 이다.
+ * 도서는 대출·오손 기록이 없고 복본이 없어 Backend 지표가 수요성 100, 중복성 0 이다.
  * 동시 실행은 {@link CompositeEvaluationConcurrencyTest} 에서 실제 커밋으로 검증한다.
  */
 @SpringBootTest
@@ -74,7 +74,7 @@ class CompositeEvaluationApiTest {
                 + "updated_at) values (?, ?, 1, true, now(), now()) returning shelf_id", Long.class,
                 prefix + "-S", prefix + "-Z");
         sessionId = session("COMPLETED");
-        profileVersion = saveSettings("50.00", "0.2", "0.2", "0.2", "0.2", "0.2");
+        profileVersion = saveSettings("50.00", "0.2", "0.2", "0.4", "0.2");
     }
 
     // ---- 계산과 저장 ----
@@ -121,11 +121,11 @@ class CompositeEvaluationApiTest {
         assertThat(notEvaluable.get("candidate_status")).isEqualTo("NOT_EVALUABLE");
         assertThat((String) notEvaluable.get("evaluation_reason")).contains("없는 평가축: 희소성, 내용 유효성");
 
-        // Backend 지표 3개가 평가축별 결과로 남는다(JEV 평가축은 JEV 원본 행에만 있다)
+        // Backend 지표 2개가 평가축별 결과로 남는다(JEV 평가축은 JEV 원본 행에만 있다)
         List<Map<String, Object>> rows = jdbc.queryForList("select * from evaluation_criterion_result "
                 + "where evaluation_id = ? order by criterion_type", candidate.get("evaluation_id"));
         assertThat(rows).extracting(r -> r.get("criterion_type"))
-                .containsExactly("DEMAND", "DUPLICATION", "PHYSICAL_CONDITION");
+                .containsExactly("DEMAND", "DUPLICATION");
         assertThat(rows).allSatisfy(r -> {
             assertThat(r.get("evaluator_type")).isEqualTo("BACKEND");
             assertThat(r.get("model_version")).isEqualTo(profileVersion);
@@ -134,11 +134,10 @@ class CompositeEvaluationApiTest {
         });
         assertThat(rows.get(0).get("normalized_score")).hasToString("100.00");
         assertThat(rows.get(1).get("normalized_score")).hasToString("0.00");
-        assertThat(rows.get(2).get("normalized_score")).hasToString("0.00");
 
         // 평가 불가 도서도 Backend 지표는 남긴다
         assertThat(count("select count(*) from evaluation_criterion_result where evaluation_id = ?",
-                notEvaluable.get("evaluation_id"))).isEqualTo(3);
+                notEvaluable.get("evaluation_id"))).isEqualTo(2);
         // JEV 원본은 그대로
         Map<String, Object> jevRow = jdbc.queryForMap("select * from book_evaluation where evaluation_id = ?", jevA);
         assertThat(jevRow.get("evaluation_type")).isEqualTo("JEV");
@@ -283,7 +282,7 @@ class CompositeEvaluationApiTest {
         assertThat(row.get("final_score")).hasToString("60.00");
         assertThat(row.get("candidate_status")).isEqualTo("DISPOSAL_REVIEW");
         assertThat(count("select count(*) from evaluation_criterion_result where evaluation_id = ?",
-                row.get("evaluation_id"))).isEqualTo(3);
+                row.get("evaluation_id"))).isEqualTo(2);
         Map<String, Object> audit = jdbc.queryForMap("select before_data ->> 'candidateStatus' as bs, "
                 + "after_data ->> 'candidateStatus' as a_s, before_data ->> 'finalScore' as bf, "
                 + "after_data ->> 'finalScore' as af from audit_log where entity_type = 'BOOK_EVALUATION' "
@@ -305,7 +304,7 @@ class CompositeEvaluationApiTest {
         evaluate(sessionId, librarian()).andExpect(status().isOk());
         em.flush();
 
-        String newVersion = saveSettings("70.00", "0.6", "0.1", "0.1", "0.1", "0.1");
+        String newVersion = saveSettings("70.00", "0.6", "0.1", "0.2", "0.1");
         JsonNode second = data(evaluate(sessionId, librarian()).andExpect(status().isOk()));
         em.flush();
 
@@ -328,7 +327,7 @@ class CompositeEvaluationApiTest {
     @Test
     @DisplayName("가중치가 0 인 평가축은 점수가 없어도 평가한다")
     void zeroWeightAxesNotRequired() throws Exception {
-        saveSettings("50.00", "0.5", "0", "0.25", "0", "0.25");
+        saveSettings("50.00", "0.5", "0", "0.5", "0");
         Long bookId = confirmedBook("JEV무관");
         em.flush();
 
@@ -406,8 +405,7 @@ class CompositeEvaluationApiTest {
         String body = """
                 {"disposalThreshold": 50, "weights": [
                   {"criterion": "DEMAND", "weight": 0.2}, {"criterion": "RARITY", "weight": 0.2},
-                  {"criterion": "DUPLICATION", "weight": 0.2}, {"criterion": "CONTENT_VALIDITY", "weight": 0.2},
-                  {"criterion": "PHYSICAL_CONDITION", "weight": 0.2}]}
+                  {"criterion": "DUPLICATION", "weight": 0.4}, {"criterion": "CONTENT_VALIDITY", "weight": 0.2}]}
                 """;
         return data(mockMvc.perform(post("/api/evaluation/settings/preview").with(librarian())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -437,15 +435,13 @@ class CompositeEvaluationApiTest {
                 + "and scan_session_id = ? and book_id = ?", sessionId, bookId);
     }
 
-    /** 평가축 순서: 수요성, 희소성, 중복성, 내용 유효성, 물리적 상태. 새로 활성화된 설정 버전을 돌려준다. */
-    private String saveSettings(String threshold, String demand, String rarity, String duplication, String content,
-                                String physical) {
+    /** 평가축 순서: 수요성, 희소성, 중복성, 내용 유효성. 새로 활성화된 설정 버전을 돌려준다. */
+    private String saveSettings(String threshold, String demand, String rarity, String duplication, String content) {
         List<CriterionWeight> weights = new ArrayList<>();
         weights.add(new CriterionWeight(CriterionType.DEMAND, new BigDecimal(demand)));
         weights.add(new CriterionWeight(CriterionType.RARITY, new BigDecimal(rarity)));
         weights.add(new CriterionWeight(CriterionType.DUPLICATION, new BigDecimal(duplication)));
         weights.add(new CriterionWeight(CriterionType.CONTENT_VALIDITY, new BigDecimal(content)));
-        weights.add(new CriterionWeight(CriterionType.PHYSICAL_CONDITION, new BigDecimal(physical)));
         return settingsService.update(new EvaluationSettingsUpdateRequest(new BigDecimal(threshold), weights), userId)
                 .profileVersion();
     }

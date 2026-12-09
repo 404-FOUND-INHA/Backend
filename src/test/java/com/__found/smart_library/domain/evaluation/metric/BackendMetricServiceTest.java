@@ -49,7 +49,7 @@ class BackendMetricServiceTest {
     }
 
     @Test
-    @DisplayName("대출·오손·복본 기록이 평가축별 점수로 계산된다 (수요성, 중복성, 물리적 상태 순)")
+    @DisplayName("오손 기록이 있어도 수요성과 중복성만 평가한다")
     void calculate_usesLoanConditionAndCopies() {
         String callNo = prefix + "-A";
         Book target = saveBook(callNo, LifecycleStatus.NORMAL);
@@ -69,19 +69,17 @@ class BackendMetricServiceTest {
         List<CriterionScore> scores = service.calculate(List.of(target.getId())).get(target.getId());
 
         assertThat(scores).extracting(CriterionScore::criterionType)
-                .containsExactly(CriterionType.DEMAND, CriterionType.DUPLICATION, CriterionType.PHYSICAL_CONDITION);
+                .containsExactly(CriterionType.DEMAND, CriterionType.DUPLICATION);
         CriterionScore demand = scores.get(0);
         assertThat(demand.rawScore()).isEqualByComparingTo("3.00");   // 기간 밖 대출은 제외
         // 대출 3건 -> 40 * 0.6 = 24, 마지막 대출 10일 전 -> 10/1095*100*0.4 = 0.365
         assertThat(demand.normalizedScore()).isEqualByComparingTo("24.37");
         assertThat(scores.get(1).rawScore()).isEqualByComparingTo("2.00");
         assertThat(scores.get(1).normalizedScore()).isEqualByComparingTo("33.33");
-        // TORN/HIGH = 72, 두 번째 기록 가산 5
-        assertThat(scores.get(2).normalizedScore()).isEqualByComparingTo("77.00");
     }
 
     @Test
-    @DisplayName("대출·오손 기록이 없고 복본도 없으면 수요성 100, 중복성 0, 물리적 상태 0 이다")
+    @DisplayName("대출·오손 기록이 없고 복본도 없으면 수요성 100, 중복성 0 이다")
     void calculate_noRecords() {
         Book book = saveBook(prefix + "-B", LifecycleStatus.NORMAL);
         em.flush();
@@ -91,7 +89,6 @@ class BackendMetricServiceTest {
 
         assertThat(scores.get(0).normalizedScore()).isEqualByComparingTo("100.00");
         assertThat(scores.get(1).normalizedScore()).isEqualByComparingTo("0.00");
-        assertThat(scores.get(2).normalizedScore()).isEqualByComparingTo("0.00");
     }
 
     @Test
