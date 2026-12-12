@@ -13,6 +13,7 @@ public enum ErrorCode {
 
     // Common
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "COMMON_001", "잘못된 입력입니다."),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "COMMON_007", "지원하지 않는 요청 형식입니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "COMMON_002", "지원하지 않는 HTTP 메서드입니다."),
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "COMMON_003", "요청한 리소스를 찾을 수 없습니다."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "COMMON_004", "인증이 필요합니다."),
@@ -54,6 +55,7 @@ public enum ErrorCode {
     SCAN_SESSION_HAS_DEPENDENT_RESULTS(HttpStatus.CONFLICT, "SCAN_012",
             "확정되지 않은 회차에 있어서는 안 되는 결과 데이터(소재불명 후보·평가 결과)가 있어 삭제할 수 없습니다."),
     SCAN_MISPLACEMENT_INCOMPLETE(HttpStatus.CONFLICT, "SCAN_013", "정상 배치 서가로 이동 완료되지 않은 오배치 도서가 있어 확정할 수 없습니다."),
+    SCAN_PHOTO_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "SCAN_014", "촬영 이미지가 크기 제한을 초과했습니다."),
 
     // Review (사서 검토)
     REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW_001", "검토 기록을 찾을 수 없습니다."),

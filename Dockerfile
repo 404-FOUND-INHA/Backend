@@ -16,7 +16,8 @@ FROM eclipse-temurin:17-jre
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && apt-get clean \
-    && useradd --system --uid 1001 --no-create-home app
+    && useradd --system --uid 1001 --no-create-home app \
+    && install -d -m 0700 -o app /var/lib/libsync/vision
 WORKDIR /app
 COPY --from=build /workspace/app.jar app.jar
 USER app

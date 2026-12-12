@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +36,9 @@ public class ScanSessionDeleteService {
     private final ScanSessionDeleteRepository deleteRepository;
     private final AuditLogRepository auditLogRepository;
     private final PostgresAdvisoryLock advisoryLock;
+    private final ApplicationEventPublisher events;
+
+    public record SessionDeleted(long sessionId) {}
 
     @Transactional
     public void delete(Long sessionId, Long actorId) {
@@ -76,6 +80,8 @@ public class ScanSessionDeleteService {
         if (deleteRepository.deleteSession(sessionId) != 1) {
             throw new IllegalStateException("회차 " + sessionId + " 삭제 결과가 1건이 아닙니다.");
         }
+
+        events.publishEvent(new SessionDeleted(sessionId));
 
         // 8. 삭제 이력. 기존 REVIEW 감사 로그는 지우지 않는다.
         Map<String, Object> before = new LinkedHashMap<>();

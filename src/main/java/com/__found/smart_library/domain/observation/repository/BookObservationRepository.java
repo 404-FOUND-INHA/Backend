@@ -9,6 +9,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface BookObservationRepository extends JpaRepository<BookObservation, Long> {
 
+    List<BookObservation> findByScanSessionIdOrderByDetectedOrderAsc(Long sessionId);
+
     boolean existsByScanSessionId(Long scanSessionId);
 
     /** 재전송 비교용: 저장된 Vision 입력값만 엔티티 로드 없이 읽는다. */
