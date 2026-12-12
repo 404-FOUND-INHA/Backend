@@ -1,0 +1,137 @@
+package com.__found.smart_library.domain.observation.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+
+import com.__found.smart_library.domain.scan.service.ScanSessionDeleteService;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+
+class VisionCaptureTest extends VisionReceiveTestSupport {
+    @TempDir static Path root;
+    @Autowired ScanSessionDeleteService delete;
+
+    @DynamicPropertySource
+    static void settings(DynamicPropertyRegistry registry) {
+        registry.add("app.vision.capture-dir", () -> root.toString());
+    }
+
+    @AfterEach
+    void cleanupCapture() {
+        jdbc.update("delete from device_capture_job where shelf_code like ?", prefix + "%");
+        jdbc.update("delete from audit_log where actor_id=?", userId);
+    }
+
+    private byte[] jpeg(int width) throws Exception {
+        var out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(width, 100, BufferedImage.TYPE_INT_RGB), "jpeg", out);
+        return out.toByteArray();
+    }
+
+    private MockMultipartHttpServletRequestBuilder photo(Object result, byte[] bytes) throws Exception {
+        return multipart(URL)
+                .file(new MockMultipartFile("result", "result.json", "application/json",
+                        objectMapper.writeValueAsBytes(result)))
+                .file(new MockMultipartFile("image", "shelf.jpg", "image/jpeg", bytes));
+    }
+
+    private int sendPhoto(Object result, byte[] bytes) throws Exception {
+        return status(mockMvc.perform(photo(result, bytes).header(HEADER, API_KEY)).andReturn());
+    }
+
+    private Map<String, Object> item(int order, Object box) {
+        return Map.of("detectedOrder", order, "ocrText", "", "bbox", box);
+    }
+
+    @Test
+    void associatesBoxesByOrderAndRejectsChangedReplays() throws Exception {
+        var fx = fixture(1);
+        long id = fx.sessionId();
+        String code = fx.shelfCodes().get(0);
+        byte[] jpeg = jpeg(160);
+        var left = item(1, List.of(10, 0, 70, 100));
+        var right = item(2, List.of(90, 5, 160, 90));
+        var request = body(id, shelf(code, right, left));
+        assertThat(sendPhoto(request, jpeg)).isEqualTo(201);
+        assertThat(sessionStatus(id)).isEqualTo("REVIEW");
+        var dir = root.resolve(Long.toString(id));
+        assertThat(Files.readAllBytes(dir.resolve("original.jpg"))).isEqualTo(jpeg);
+        var drawn = ImageIO.read(dir.resolve("annotated.jpg").toFile());
+        assertThat(drawn.getWidth()).isEqualTo(160);
+        assertThat(drawn.getRGB(10, 40)).isNotEqualTo(drawn.getRGB(40, 40));
+        var regions = objectMapper.readTree(jdbc.queryForObject(
+                "select spines::text from vision_capture where scan_session_id=?", String.class, id));
+        assertThat(regions.at("/0/bbox/left").asInt()).isEqualTo(10);
+        assertThat(regions.at("/1/detectedOrder").asInt()).isEqualTo(2);
+        assertThat(regions.at("/1/status").asString()).isEqualTo("REVIEW_REQUIRED");
+        assertThat(sendPhoto(body(id, shelf(code, left, right)), jpeg)).isEqualTo(200);
+        assertThat(sendPhoto(request, jpeg(161))).isEqualTo(409);
+        assertThat(sendPhoto(body(id, shelf(code, item(1, List.of(11, 0, 70, 100)), right)), jpeg)).isEqualTo(409);
+        assertThat(observationCount(id)).isEqualTo(2);
+        delete.delete(id, userId);
+        assertThat(count("select count(*) from vision_capture where scan_session_id=?", id)).isZero();
+        assertThat(dir).doesNotExist();
+    }
+
+    @Test
+    void requiresVisionKeyAndDeviceToken() throws Exception {
+        var fx = fixture(1);
+        String code = fx.shelfCodes().get(0);
+        String token = UUID.randomUUID().toString();
+        jdbc.update("""
+                insert into device_capture_job(session_id, shelf_id, shelf_code, phase, upload_token, expires_at)
+                values(?, ?, ?, 'CLAIMED', cast(? as uuid), now() + interval '15 minutes')
+                """, fx.sessionId(), fx.shelfIds().get(0), code, token);
+        var result = body(fx.sessionId(), shelf(code, item(1, List.of(0, 0, 80, 100))));
+        assertThat(status(mockMvc.perform(photo(result, jpeg(80))).andReturn())).isEqualTo(401);
+        assertThat(sendPhoto(result, jpeg(80))).isEqualTo(409);
+        assertThat(observationCount(fx.sessionId())).isZero();
+        assertThat(status(mockMvc.perform(photo(result, jpeg(80)).header(HEADER, API_KEY)
+                .header("X-Capture-Token", token)).andReturn())).isEqualTo(201);
+    }
+
+    @Test
+    void invalidPhotoOrBoxesLeaveSessionWaiting() throws Exception {
+        var fx = fixture(1);
+        String code = fx.shelfCodes().get(0);
+        Long id = fx.sessionId();
+        for (var box : List.of(List.of(5, 1, 4, 20), List.of(1, 1, 81, 100), List.of(0, 1, 2),
+                List.of(0.5, 1, 20, 20), List.of("0", 1, 20, 20), List.of(-1, 1, 20, 20))) {
+            assertThat(sendPhoto(body(id, shelf(code, item(1, box))), jpeg(80))).isEqualTo(400);
+        }
+        assertThat(sendPhoto(body(id, shelf(code)), jpeg(80))).isEqualTo(400);
+        assertThat(sendPhoto(body(id, shelf(code, Map.of("detectedOrder", 1, "ocrText", ""))), jpeg(80)))
+                .isEqualTo(400);
+        assertThat(sendPhoto(body(id, shelf(code, item(1, List.of(0, 0, 1, 1)))), new byte[]{1, 2})).isEqualTo(400);
+        assertThat(sessionStatus(id)).isEqualTo("IN_PROGRESS");
+        assertThat(observationCount(id)).isZero();
+        assertThat(root.resolve(id.toString())).doesNotExist();
+    }
+
+    @Test
+    void failedArchiveRollsBackScanAndNeverOverwritesFiles() throws Exception {
+        var fx = fixture(1);
+        var dir = Files.createDirectory(root.resolve(fx.sessionId().toString()));
+        Files.writeString(dir.resolve("original.jpg"), "existing");
+        var request = body(fx.sessionId(), shelf(fx.shelfCodes().get(0), item(1, List.of(5, 5, 50, 80))));
+        assertThat(sendPhoto(request, jpeg(80))).isEqualTo(500);
+        assertThat(Files.readString(dir.resolve("original.jpg"))).isEqualTo("existing");
+        assertThat(sessionStatus(fx.sessionId())).isEqualTo("IN_PROGRESS");
+        assertThat(observationCount(fx.sessionId())).isZero();
+        assertThat(count("select count(*) from vision_capture where scan_session_id=?", fx.sessionId())).isZero();
+    }
+}

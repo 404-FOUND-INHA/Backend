@@ -121,3 +121,12 @@ src/main/java/com/__found/smart_library/
 - 제목은 커밋 컨벤션과 동일 (`feat: 도서 검색 API 추가`)
 - `.github/pull_request_template.md` 양식에 맞춰 작성
 - 리뷰는 되도록 하루 안에, 코멘트는 반영 후 resolve
+
+## 서가 촬영 결과 수신
+
+`POST /api/vision/observations`는 기존 JSON과 한 서가의 사진 한 장을 포함한 `multipart/form-data`를 받는다. 두 형식 모두 `X-Vision-Api-Key`가 필요하고 장비 촬영은 `X-Capture-Token`도 필요하다.
+
+- `image`는 JPEG 원본이다. 최대 16 MiB, 1,600만 픽셀이다.
+- `result`는 `application/json` 형식으로 기존 관측마다 `bbox`를 추가한다. 예를 들어 `[10, 0, 70, 100]`은 왼쪽 위 (10, 0)에서 오른쪽 아래 (70, 100) 직전까지의 픽셀 영역이다.
+- `vision_capture`에 이미지 경로와 관측별 좌표·매칭·판정을 저장한다. `VISION_CAPTURE_DIR` 아래에 회차별로 원본과 판정 표시본을 보관한다. 로컬 기본값은 `./vision-captures`이며 운영 Compose는 별도 `vision-captures` 볼륨을 사용한다. DB 백업 시 사진 볼륨도 따로 보관한다.
+- 같은 사진과 결과를 재전송하면 200, 저장된 사진·좌표·관측과 다르면 409를 반환한다. 최초 저장은 201이며 사진 저장에 실패하면 점검 결과도 롤백한다.

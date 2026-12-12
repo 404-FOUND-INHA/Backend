@@ -49,7 +49,9 @@ public record VisionResultRequest(
             BigDecimal xPositionCm,
             LocalDateTime detectedAt,
             @Size(max = 2048) String ocrText,
-            @Pattern(regexp = "\\.[0-9]{1,29}") String partialCopyMark
+            @Pattern(regexp = "\\.[0-9]{1,29}") String partialCopyMark,
+            @Size(min = 4, max = 4) @JsonDeserialize(contentUsing = StrictJsonInteger.AsInteger.class)
+            List<@NotNull Integer> bbox
     ) {
     }
 }

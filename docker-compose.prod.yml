@@ -46,6 +46,7 @@ services:
       AWS_REGION: ${AWS_REGION:-ap-southeast-2}
       # 선택: 비어 있으면 Vision 결과 수신 API 가 모든 요청을 거부한다 (배포가 실패하지 않는다)
       VISION_API_KEY: ${VISION_API_KEY:-}
+      VISION_CAPTURE_DIR: /var/lib/libsync/vision
       # 선택: 비어 있으면 JEV 평가 요청이 호출 없이 거부된다 (배포가 실패하지 않는다)
       JEV_API_KEY: ${JEV_API_KEY:-}
       JEV_MODEL: ${JEV_MODEL:-jev-latest}
@@ -61,6 +62,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    volumes:
+      - vision-captures:/var/lib/libsync/vision
     mem_limit: 768m
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
@@ -115,6 +118,7 @@ services:
       - certbot-certs:/etc/letsencrypt
 
 volumes:
+  vision-captures:
   postgres-data:
   redis-data:
   certbot-www:
