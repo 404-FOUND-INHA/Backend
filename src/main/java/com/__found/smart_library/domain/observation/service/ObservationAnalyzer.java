@@ -58,6 +58,32 @@ public class ObservationAnalyzer {
             }
         }
 
+        return finish(inputs, results);
+    }
+
+    List<ObservationAnalysis> analyzeCandidates(List<AnalysisInput> inputs, List<List<BookMatchInfo>> groups) {
+        var results = new ObservationAnalysis[inputs.size()];
+        for (int i = 0; i < inputs.size(); i++) {
+            var input = inputs.get(i);
+            var group = groups.get(i);
+            if (group.size() == 1) {
+                results[i] = judge(null, new MatchResult(MatchResult.Outcome.MATCHED,
+                        group.get(0), null, List.of()), input.detectedShelfId());
+            } else if (group.isEmpty()) {
+                results[i] = input.ocrText().isBlank() ? ObservationAnalysis.ocrFailed()
+                        : judge(null, MatchResult.noMatch(List.of()), input.detectedShelfId());
+            } else {
+                var candidates = new ArrayList<MatchResult.Candidate>();
+                for (var book : group) {
+                    candidates.add(new MatchResult.Candidate(candidates.size() + 1, book, null));
+                }
+                results[i] = judge(null, MatchResult.ambiguous(candidates), input.detectedShelfId());
+            }
+        }
+        return finish(inputs, results);
+    }
+
+    private static List<ObservationAnalysis> finish(List<AnalysisInput> inputs, ObservationAnalysis[] results) {
         markDuplicates(results);
         ShelfOrderCheck.apply(inputs, results);
         return List.of(results);

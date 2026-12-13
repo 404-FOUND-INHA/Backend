@@ -6,12 +6,15 @@ name: smart-library-prod
 services:
   nginx:
     image: nginx:1.27-alpine
+    environment:
+      OCR_SERVER_URL: ${OCR_SERVER_URL:-http://shelf-ocr.libsync.internal:8080}
+      NGINX_ENVSUBST_FILTER: "^OCR_SERVER_URL"
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
     volumes:
       # NGINX_CONF=http(기본) 또는 https. 인증서 발급 전에는 http, 발급 후에는 https 를 쓴다.
-      - ./deploy/nginx/${NGINX_CONF:-http}.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/${NGINX_CONF:-http}.conf:/etc/nginx/templates/default.conf.template:ro
       - certbot-www:/var/www/certbot:ro
       - certbot-certs:/etc/letsencrypt:ro
     depends_on:
@@ -40,6 +43,8 @@ services:
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-30m}
       JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-14d}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?.env 에 CORS_ALLOWED_ORIGINS 를 설정하세요}
+      OCR_SERVER_MODE: ${OCR_SERVER_MODE:-FARGATE}
+      OCR_SERVER_URL: ${OCR_SERVER_URL:-http://shelf-ocr.libsync.internal:8080}
       DEVICE_CAPTURE_ENABLED: ${DEVICE_CAPTURE_ENABLED:-false}
       DEVICE_CAPTURE_SHELF_CODE: ${DEVICE_CAPTURE_SHELF_CODE:-}
       DEVICE_CAPTURE_KEY: ${DEVICE_CAPTURE_KEY:-}

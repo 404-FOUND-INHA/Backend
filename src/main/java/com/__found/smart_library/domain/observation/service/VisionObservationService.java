@@ -70,6 +70,7 @@ public class VisionObservationService {
     private final BookObservationRepository bookObservationRepository;
     private final ObservationMatchCandidateRepository candidateRepository;
     private final ObservationAnalyzer analyzer;
+    private final VisionCatalog catalog;
     private final Clock clock;
 
     /** created=true 이면 이번 호출에서 새로 저장한 것(201), false 이면 동일 결과의 재전송(200). */
@@ -78,7 +79,7 @@ public class VisionObservationService {
 
     /** 정규화된 관측 1건(반올림·절삭 적용 후, 저장과 비교에 같은 값을 쓴다). */
     private record Item(int detectedOrder, String label, String title, BigDecimal xPositionCm,
-                        LocalDateTime detectedAt, String ocrText, String partialCopyMark) {
+                        LocalDateTime detectedAt, String ocrText, String partialCopyMark, List<Integer> refs) {
     }
 
     /** 서가 코드가 회차 대상 서가의 ID 로 확정된 결과. */
@@ -87,6 +88,12 @@ public class VisionObservationService {
 
     @Transactional
     public ReceiveResult receive(VisionResultRequest request, String captureToken) {
+        if (request.catalogVersion() != null) throw new BusinessException(ErrorCode.INVALID_INPUT);
+        return receivePhoto(request, captureToken);
+    }
+
+    // VisionCaptureService의 사진 저장 트랜잭션 안에서 호출한다.
+    ReceiveResult receivePhoto(VisionResultRequest request, String captureToken) {
         List<ShelfItems> shelves = normalize(request);
 
         ScanSession session = scanSessionRepository.findByIdForUpdate(request.scanSessionId())
@@ -98,6 +105,9 @@ public class VisionObservationService {
         }
         List<ScanSessionShelf> targets = scanSessionShelfRepository.findByIdScanSessionId(session.getId());
         List<ShelfItems> resolved = resolveTargetShelves(session.getId(), shelves);
+        if (request.catalogVersion() != null && (deviceResult.isEmpty() || resolved.size() != 1)) {
+            throw new BusinessException(ErrorCode.SCAN_RESULT_NOT_RECEIVABLE);
+        }
         if (deviceResult.isPresent()) {
             Long shelfId = resolved.get(0).shelfId();
             var target = targets.stream().filter(t -> t.getId().getShelfId().equals(shelfId))
@@ -108,7 +118,7 @@ public class VisionObservationService {
             if (session.getStatus() != ScanSessionStatus.IN_PROGRESS) {
                 throw new BusinessException(ErrorCode.SCAN_RESULT_NOT_RECEIVABLE);
             }
-            return storeResults(session, List.of(target), resolved);
+            return storeResults(session, List.of(target), resolved, request.catalogVersion());
         }
 
         return session.getStatus() == ScanSessionStatus.IN_PROGRESS
@@ -131,11 +141,11 @@ public class VisionObservationService {
                     "회차의 점검 대상 서가가 요청에 모두 포함되어야 합니다. 누락된 서가: " + shelfCodes(session.getId(), missing));
         }
 
-        return storeResults(session, targets, shelves);
+        return storeResults(session, targets, shelves, null);
     }
 
     private ReceiveResult storeResults(ScanSession session, List<ScanSessionShelf> targets,
-                                       List<ShelfItems> shelves) {
+                                       List<ShelfItems> shelves, String catalogVersion) {
         List<Long> shelfIds = new ArrayList<>();
         List<Item> items = new ArrayList<>();
         List<AnalysisInput> inputs = new ArrayList<>();
@@ -146,7 +156,10 @@ public class VisionObservationService {
                 inputs.add(new AnalysisInput(item.label(), shelf.shelfId(), item.ocrText(), item.partialCopyMark()));
             }
         }
-        List<ObservationAnalysis> analyses = analyzer.analyze(inputs);
+        List<ObservationAnalysis> analyses = catalogVersion == null
+                ? analyzer.analyze(inputs)
+                : analyzer.analyzeCandidates(inputs, catalog.resolve(shelves.get(0).shelfId(), catalogVersion,
+                        items.stream().map(Item::refs).toList()));
 
         LocalDateTime receivedAt = LocalDateTime.now(clock);
         List<BookObservation> observations = new ArrayList<>(items.size());
@@ -261,10 +274,15 @@ public class VisionObservationService {
                     throw new BusinessException(ErrorCode.INVALID_INPUT,
                             "서가 " + shelf.shelfCode() + " 에 detectedOrder 가 중복되었습니다: " + o.detectedOrder());
                 }
+                if ((request.catalogVersion() == null) != (o.candidateRefs() == null)
+                        || (o.candidateRefs() != null && (o.ocrText() == null
+                        || (!o.candidateRefs().isEmpty() && o.ocrText().isBlank())))) {
+                    throw new BusinessException(ErrorCode.INVALID_INPUT, "목록 버전과 책등별 후보 및 인식 문자가 필요합니다.");
+                }
                 items.add(new Item(o.detectedOrder(), o.detectedLabelRaw(), o.detectedTitle(),
                         normalizeX(o.xPositionCm(), shelf.shelfCode()),
                         o.detectedAt() == null ? null : o.detectedAt().truncatedTo(ChronoUnit.MICROS),
-                        o.ocrText(), o.partialCopyMark()));
+                        o.ocrText(), o.partialCopyMark(), o.candidateRefs()));
             }
             items.sort(Comparator.comparingInt(Item::detectedOrder));
             result.add(new ShelfItems(shelf.shelfCode(), null, items));

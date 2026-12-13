@@ -130,3 +130,15 @@ src/main/java/com/__found/smart_library/
 - `result`는 `application/json` 형식으로 기존 관측마다 `bbox`를 추가한다. 예를 들어 `[10, 0, 70, 100]`은 왼쪽 위 (10, 0)에서 오른쪽 아래 (70, 100) 직전까지의 픽셀 영역이다.
 - `vision_capture`에 이미지 경로와 관측별 좌표·매칭·판정을 저장한다. `VISION_CAPTURE_DIR` 아래에 회차별로 원본과 판정 표시본을 보관한다. 로컬 기본값은 `./vision-captures`이며 운영 Compose는 별도 `vision-captures` 볼륨을 사용한다. DB 백업 시 사진 볼륨도 따로 보관한다.
 - 같은 사진과 결과를 재전송하면 200, 저장된 사진·좌표·관측과 다르면 409를 반환한다. 최초 저장은 201이며 사진 저장에 실패하면 점검 결과도 롤백한다.
+
+### 인식 서버 연결
+
+- `OCR_SERVER_MODE=FARGATE`가 기본값이다. 백엔드가 촬영 대기 시 작업을 시작하고 저장·취소·만료 후 종료한다.
+- 상시 실행 중인 서버에는 `OCR_SERVER_MODE=EXTERNAL`, `OCR_SERVER_URL=http://<사설 주소>:8080`을 사용한다. 끝에 슬래시를 붙이지 않는다. 백엔드는 ECS를 제어하지 않으며 두 모드 모두 `GET /ready`에서 204를 확인한 뒤 장비에 촬영을 허용한다.
+- Nginx가 장비의 `/ocr/scan/complete-session`을 같은 서버의 `/scan/complete-session`으로 전달한다. 모드를 바꿀 때는 활성 촬영이 없는 상태에서 URL과 모드를 함께 변경하고 백엔드와 Nginx를 재생성한다. Fargate로 복귀할 때는 URL을 기본값으로 되돌린다.
+
+### 서가 목록 기반 식별
+
+1. 인식 서버는 `GET /api/vision/catalog?scanSessionId=7&shelfCode=A-01`에 서버 키와 해당 촬영 토큰을 보낸다. 수령한 촬영 작업의 대상 서가에서 대출·분실·제적 도서를 제외한 정상 배치 목록과 `catalogVersion`을 받는다. 이미 저장된 사진이면 목록 대신 `savedHash`로 원본 SHA-256을 대조한다.
+2. 목록을 사용한 사진은 `result` 최상단에 `catalogVersion`을 넣고 각 관측에 `ocrText`, `bbox`, `candidateRefs`를 보낸다. 후보는 목록에 포함된 `ref`의 배열이며 빈 배열이면 미식별, 한 개면 식별, 두세 개면 사서가 검토한다. 촬영 중 목록이 변경되면 409를 반환한다.
+3. 기존 OCR 원문으로 식별할 때는 버전과 후보 필드를 모두 생략한다. 두 경로에 동일한 중복 및 서가 순서 판정을 적용한다.

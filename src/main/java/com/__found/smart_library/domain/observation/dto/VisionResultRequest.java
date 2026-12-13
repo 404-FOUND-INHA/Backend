@@ -31,7 +31,8 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  */
 public record VisionResultRequest(
         @NotNull @JsonDeserialize(using = StrictJsonInteger.AsLong.class) Long scanSessionId,
-        @NotEmpty List<@NotNull @Valid ShelfResult> shelves
+        @NotEmpty List<@NotNull @Valid ShelfResult> shelves,
+        @Pattern(regexp = "[0-9a-f]{64}") String catalogVersion
 ) {
 
     /** 서가 1개의 결과. shelfCode 는 서가의 화면 표시 코드(shelf.shelf_code)이다. */
@@ -51,7 +52,9 @@ public record VisionResultRequest(
             @Size(max = 2048) String ocrText,
             @Pattern(regexp = "\\.[0-9]{1,29}") String partialCopyMark,
             @Size(min = 4, max = 4) @JsonDeserialize(contentUsing = StrictJsonInteger.AsInteger.class)
-            List<@NotNull Integer> bbox
+            List<@NotNull Integer> bbox,
+            @Size(max = 3) @JsonDeserialize(contentUsing = StrictJsonInteger.AsInteger.class)
+            List<@NotNull Integer> candidateRefs
     ) {
     }
 }
