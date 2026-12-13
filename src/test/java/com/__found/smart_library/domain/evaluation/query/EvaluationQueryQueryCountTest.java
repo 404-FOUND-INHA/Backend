@@ -30,16 +30,16 @@ class EvaluationQueryQueryCountTest extends EvaluationQueryTestSupport {
     }
 
     @Test
-    @DisplayName("쿼리 수는 도서·서가 수와 무관하게 목록 4·후보 목록 4·서가별 2(서가 지정 3)·상세 8(평가·도서·평가축·현재 사실 조회) 로 고정이다")
+    @DisplayName("쿼리 수는 도서·서가 수와 무관하게 목록 4·후보 목록 4·서가별 2(서가 지정 3)·상세 8(평가·도서·평가축·현재 사실 조회)·서가 상태 3으로 고정이다")
     void queryCountsAreFixedRegardlessOfSize() throws Exception {
         int[] small = counts(2, 2);
         int[] large = counts(12, 8);
 
-        assertThat(small).containsExactly(4, 4, 2, 3, 8);
-        assertThat(large).as("데이터가 많아도 쿼리 수가 같아야 한다").containsExactly(4, 4, 2, 3, 8);
+        assertThat(small).containsExactly(4, 4, 2, 3, 8, 3);
+        assertThat(large).as("데이터가 많아도 쿼리 수가 같아야 한다").containsExactly(4, 4, 2, 3, 8, 3);
     }
 
-    /** [목록, 후보 목록, 서가별, 서가 지정 서가별, 상세]의 SQL 실행 수. */
+    /** [목록, 후보 목록, 서가별, 서가 지정 서가별, 상세, 서가 상태]의 SQL 실행 수. */
     private int[] counts(int shelfCount, int perShelf) throws Exception {
         Long sid = session();
         List<Shelf> shelves = new ArrayList<>();
@@ -72,7 +72,8 @@ class EvaluationQueryQueryCountTest extends EvaluationQueryTestSupport {
                     statements(stats, base + "/disposal-candidates?size=50"),
                     statements(stats, base + "/disposal-candidates/by-shelf"),
                     statements(stats, base + "/disposal-candidates/by-shelf?shelfId=" + shelves.get(0).getId()),
-                    statements(stats, base + "/books/" + detailBook + "/evaluation")};
+                    statements(stats, base + "/books/" + detailBook + "/evaluation"),
+                    statements(stats, base + "/shelf-status")};
         } finally {
             stats.setStatisticsEnabled(false);
         }

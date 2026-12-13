@@ -27,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -49,6 +50,12 @@ public class EvaluationQueryService {
     private final BookRepository bookRepository;
     private final ShelfRepository shelfRepository;
     private final BackendMetricService metricService;
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ShelfStatusResponse shelfStatus(Long sessionId) {
+        requireSession(sessionId);
+        return queryRepository.shelfStatus(sessionId);
+    }
 
     /** 회차의 종합 평가 목록. 판정·점수로 거르고 점수가 높은 순(점수 없는 도서는 마지막)으로 돌려준다. */
     public EvaluationListResponse list(Long sessionId, CandidateStatus status, BigDecimal minScore,
