@@ -1,5 +1,6 @@
 package com.__found.smart_library.domain.observation.dto;
 
+import java.util.List;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
@@ -22,6 +23,24 @@ public final class StrictJsonInteger {
                 return (Long) ctxt.handleUnexpectedToken(Long.class, p);
             }
             return p.getLongValue();
+        }
+    }
+
+    public static final class AsPoint extends ValueDeserializer<List<Integer>> {
+        @Override
+        public List<Integer> deserialize(JsonParser p, DeserializationContext ctxt) {
+            if (p.currentToken() != JsonToken.START_ARRAY || p.nextToken() != JsonToken.VALUE_NUMBER_INT) {
+                return ctxt.reportInputMismatch(List.class, "Expected a pixel [x,y]");
+            }
+            int x = p.getIntValue();
+            if (p.nextToken() != JsonToken.VALUE_NUMBER_INT) {
+                return ctxt.reportInputMismatch(List.class, "Expected an integer y");
+            }
+            int y = p.getIntValue();
+            if (p.nextToken() != JsonToken.END_ARRAY) {
+                return ctxt.reportInputMismatch(List.class, "Expected exactly two coordinates");
+            }
+            return List.of(x, y);
         }
     }
 

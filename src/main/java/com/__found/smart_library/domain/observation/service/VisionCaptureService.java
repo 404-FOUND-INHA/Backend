@@ -10,6 +10,7 @@ import com.__found.smart_library.domain.observation.service.VisionObservationSer
 import com.__found.smart_library.domain.scan.service.ScanSessionDeleteService.SessionDeleted;
 import com.__found.smart_library.global.exception.BusinessException;
 import com.__found.smart_library.global.exception.ErrorCode;
+import java.awt.Shape;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -48,10 +49,13 @@ public class VisionCaptureService {
         this.root = root;
     }
 
+    private record Geometry(Box box, Shape outline, VisionResultRequest.Observation entry) {}
+
     record Region(long observationId, int detectedOrder, Box bbox, String spineText, Long bookId,
                   ObservationAnalysisStatus status, ObservationStatusReason reason,
                   @JsonInclude(JsonInclude.Include.NON_NULL) String catalogVersion,
-                  @JsonInclude(JsonInclude.Include.NON_NULL) List<Integer> candidateRefs) {}
+                  @JsonInclude(JsonInclude.Include.NON_NULL) List<Integer> candidateRefs,
+                  @JsonInclude(JsonInclude.Include.NON_NULL) List<List<Integer>> polygon) {}
 
     /** 관측과 사진 보관은 같은 회차 잠금 및 트랜잭션을 사용한다. */
     @Transactional
@@ -61,11 +65,10 @@ public class VisionCaptureService {
         }
         try {
             var photo = ShelfPhoto.read(image);
-            Map<Integer, Box> boxes = new HashMap<>();
-            Map<Integer, List<Integer>> refs = new HashMap<>();
+            Map<Integer, Geometry> geometry = new HashMap<>();
             for (var entry : request.shelves().get(0).observations()) {
-                boxes.put(entry.detectedOrder(), photo.box(entry));
-                refs.put(entry.detectedOrder(), entry.candidateRefs());
+                Box box = photo.box(entry);
+                geometry.put(entry.detectedOrder(), new Geometry(box, photo.outline(box, entry.polygon()), entry));
             }
             // 기존 수신 경로가 토큰, 중복 순번, 회차 상태와 재전송된 관측을 검증한다.
             var receipt = observations.receivePhoto(request, token);
@@ -73,11 +76,11 @@ public class VisionCaptureService {
             var rows = books.findByScanSessionIdOrderByDetectedOrderAsc(session);
             var regions = new ArrayList<Region>();
             for (var row : rows) {
-                Box box = boxes.get(row.getDetectedOrder());
-                regions.add(new Region(row.getId(), row.getDetectedOrder(), box, row.getOcrText(),
+                Geometry spine = geometry.get(row.getDetectedOrder());
+                regions.add(new Region(row.getId(), row.getDetectedOrder(), spine.box(), row.getOcrText(),
                         row.getBookId(), row.getAnalysisStatus(), row.getStatusReason(),
-                        request.catalogVersion(), refs.get(row.getDetectedOrder())));
-                if (receipt.created()) photo.annotate(box, row.getAnalysisStatus());
+                        request.catalogVersion(), spine.entry().candidateRefs(), spine.entry().polygon()));
+                if (receipt.created()) photo.annotate(spine.outline(), row.getAnalysisStatus());
             }
             String spines = json.writeValueAsString(regions);
             String hash = photo.sha256();

@@ -89,6 +89,57 @@ class VisionCaptureTest extends VisionReceiveTestSupport {
     }
 
     @Test
+    void rendersAndReplaysTheOriginalOutlineByOrderAlongsideABox() throws Exception {
+        var fx = fixture(1);
+        long id = fx.sessionId();
+        String code = fx.shelfCodes().get(0);
+        var bytes = jpeg(160);
+        var points = List.of(List.of(30, 5), List.of(60, 95), List.of(30, 95));
+        var left = new java.util.HashMap<>(item(1, List.of(5, 0, 70, 100)));
+        left.put("polygon", points);
+        var right = item(2, List.of(90, 5, 160, 90));
+        var request = body(id, shelf(code, right, left));
+        assertThat(status(send(request))).isEqualTo(400);
+        assertThat(sendPhoto(request, bytes)).isEqualTo(201);
+        var saved = objectMapper.readTree(jdbc.queryForObject(
+                "select spines::text from vision_capture where scan_session_id=?", String.class, id));
+        assertThat(saved.at("/0/polygon")).isEqualTo(objectMapper.valueToTree(points));
+        assertThat(saved.at("/0/bbox/left").asInt()).isEqualTo(5);
+        assertThat(saved.at("/1/polygon").isMissingNode()).isTrue();
+        var drawn = ImageIO.read(root.resolve(id + "/annotated.jpg").toFile());
+        assertThat(drawn.getRGB(30, 50) & 255).isGreaterThan(10);
+        assertThat(drawn.getRGB(5, 50) & 255).isLessThan(10);
+        assertThat(drawn.getRGB(90, 50) & 255).isGreaterThan(10);
+        assertThat(sendPhoto(body(id, shelf(code, left, right)), bytes)).isEqualTo(200);
+        left.put("polygon", List.of(List.of(31, 5), List.of(60, 95), List.of(30, 95)));
+        assertThat(sendPhoto(request, bytes)).isEqualTo(409);
+        left.remove("polygon");
+        assertThat(sendPhoto(request, bytes)).isEqualTo(409);
+    }
+
+    @Test
+    void rejectsMalformedOrUnrelatedPolygonsBeforeSaving() throws Exception {
+        var fx = fixture(1);
+        var bytes = jpeg(80);
+        var entry = new java.util.HashMap<>(item(1, List.of(0, 0, 40, 100)));
+        var body = body(fx.sessionId(), shelf(fx.shelfCodes().get(0), entry));
+        var a = List.of(0, 0);
+        var b = List.of(5, 5);
+        for (Object third : new Object[]{List.of(10, 10), List.of(80, 10), List.of(0, 100), List.of(-1, 5),
+                List.of(1), List.of(1, 2, 3), List.of("1", 2), List.of(1, 2.0), 4, null}) {
+            entry.put("polygon", java.util.Arrays.asList(a, b, third));
+            assertThat(sendPhoto(body, bytes)).isEqualTo(400);
+        }
+        for (var points : List.of(List.of(), List.of(a, b), java.util.Collections.nCopies(513, a),
+                List.of(List.of(50, 0), List.of(60, 5), List.of(60, 6)))) {
+            entry.put("polygon", points);
+            assertThat(sendPhoto(body, bytes)).isEqualTo(400);
+        }
+        assertThat(observationCount(fx.sessionId())).isZero();
+        assertThat(sessionStatus(fx.sessionId())).isEqualTo("IN_PROGRESS");
+    }
+
+    @Test
     void requiresVisionKeyAndDeviceToken() throws Exception {
         var fx = fixture(1);
         String code = fx.shelfCodes().get(0);
