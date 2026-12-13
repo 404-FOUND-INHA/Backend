@@ -22,7 +22,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
-class VisionCaptureTest extends VisionReceiveTestSupport {
+class VisionCaptureTest extends ObservationQueryTestSupport {
     @TempDir static Path root;
     @Autowired ScanSessionDeleteService delete;
 
@@ -56,6 +56,42 @@ class VisionCaptureTest extends VisionReceiveTestSupport {
 
     private Map<String, Object> item(int order, Object box) {
         return Map.of("detectedOrder", order, "ocrText", "", "bbox", box);
+    }
+
+    @Test
+    void readsOnlyTheAuthenticatedShelfPhotoAndObservationGeometry() throws Exception {
+        var fx = fixture(1);
+        long id = fx.sessionId();
+        long shelf = fx.shelfIds().get(0);
+        String url = "/api/scan-sessions/" + id + "/shelves/" + shelf + "/capture";
+        assertThat(status(fetch(url))).isEqualTo(204);
+        var bytes = jpeg(160);
+        var points = List.of(List.of(30, 5), List.of(60, 95), List.of(30, 95));
+        var left = new java.util.HashMap<>(item(1, List.of(5, 0, 70, 100)));
+        left.put("polygon", points);
+        var right = item(2, List.of(90, 5, 160, 90));
+        assertThat(sendPhoto(body(id, shelf(fx.shelfCodes().get(0), right, left)), bytes)).isEqualTo(201);
+        assertThat(status(mockMvc.perform(get(url)).andReturn())).isEqualTo(401);
+        assertThat(status(mockMvc.perform(get(url + "/image")).andReturn())).isEqualTo(401);
+        var capture = data(fetch(url));
+        assertThat(capture.path("width").asInt()).isEqualTo(160);
+        assertThat(capture.path("height").asInt()).isEqualTo(100);
+        var observations = data(fetch(shelfUrl(id, shelf)));
+        assertThat(capture.at("/spines/0/observationId").asLong()).isPositive()
+                .isEqualTo(observations.at("/observations/0/observationId").asLong());
+        assertThat(capture.at("/spines/0/polygon")).isEqualTo(objectMapper.valueToTree(points));
+        assertThat(capture.at("/spines/1/bbox/left").asInt()).isEqualTo(90);
+        assertThat(capture.at("/spines/1/polygon").isMissingNode()).isTrue();
+        assertThat(capture.toString()).doesNotContain("spineText", "status", "bookId", "path", "Path");
+        var image = fetch(url + "/image").getResponse();
+        assertThat(image.getContentType()).isEqualTo("image/jpeg");
+        assertThat(image.getContentAsByteArray()).isEqualTo(bytes);
+        assertThat(image.getHeader("Cache-Control")).contains("no-store");
+        String other = "/api/scan-sessions/" + id + "/shelves/" + (shelf + 1) + "/capture";
+        assertThat(status(fetch(other))).isEqualTo(204);
+        assertThat(status(fetch(other + "/image"))).isEqualTo(404);
+        Files.delete(root.resolve(id + "/original.jpg"));
+        assertThat(status(fetch(url + "/image"))).isEqualTo(404);
     }
 
     @Test
