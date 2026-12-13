@@ -18,7 +18,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * Vision 서버 전용 보안 체인. /api/vision/** 요청만 이 체인이 처리하고(JWT 는 사용하지 않는다),
  * 그 밖의 요청은 기존 JWT 체인(SecurityConfig)이 그대로 처리한다.
- * 허용하는 요청은 POST /api/vision/observations 하나뿐이며 나머지 /api/vision/** 는 모두 거부한다.
+ * 촬영 목록 조회와 결과 제출만 허용한다.
  */
 @Configuration
 @EnableConfigurationProperties(VisionProperties.class)
@@ -40,6 +40,8 @@ public class VisionSecurityConfig {
                 // 서버 간 호출이므로 CORS 는 열지 않는다. 필터는 빈이 아니라 여기서만 생성한다(전역 서블릿 필터 방지).
                 .addFilterBefore(new VisionApiKeyFilter(properties), UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/vision/catalog")
+                        .hasRole(VisionApiKeyFilter.ROLE)
                         .requestMatchers(HttpMethod.POST, "/api/vision/observations")
                         .hasRole(VisionApiKeyFilter.ROLE)
                         .anyRequest().denyAll())

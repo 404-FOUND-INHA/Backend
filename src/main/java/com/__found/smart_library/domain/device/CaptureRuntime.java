@@ -20,6 +20,7 @@ import java.time.Duration;
 @ConditionalOnProperty(name = "device.capture.enabled", havingValue = "true")
 class CaptureRuntime {
     @Bean
+    @ConditionalOnProperty(name = "ocr.server.mode", havingValue = "FARGATE", matchIfMissing = true)
     EcsClient captureEcs() {
         return EcsClient.builder()
                 .overrideConfiguration(
@@ -30,14 +31,25 @@ class CaptureRuntime {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "ocr.server.mode", havingValue = "EXTERNAL")
+    Fleet externalFleet(@Value("${ocr.server.url}") URI endpoint) {
+        if (!"http".equals(endpoint.getScheme()) || endpoint.getHost() == null
+                || endpoint.getUserInfo() != null || !endpoint.getRawPath().isEmpty()
+                || endpoint.getRawQuery() != null || endpoint.getRawFragment() != null) {
+            throw new IllegalArgumentException("OCR_SERVER_URL must be an HTTP origin without a path");
+        }
+        return new ExternalFleet(endpoint.resolve("/ready"));
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "ocr.server.mode", havingValue = "FARGATE", matchIfMissing = true)
     Fleet captureFleet(
             EcsClient ecs,
             @Value("${device.capture.cluster:shelf-ocr}") String cluster,
             @Value("${device.capture.service:shelf-ocr}") String service,
-            @Value("${device.capture.probe:http://shelf-ocr.libsync.internal:8080/ready}")
+            @Value("${device.capture.probe:${ocr.server.url:http://shelf-ocr.libsync.internal:8080}/ready}")
                     URI probe) {
-        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
-        return new Fleet() {
+        return new ExternalFleet(probe) {
             @Override
             public boolean target(int count) {
                 var result = ecs.describeServices(b -> b.cluster(cluster).services(service));
@@ -50,23 +62,34 @@ class CaptureRuntime {
                 }
                 return current.runningCount() == count && current.pendingCount() == 0;
             }
-
-            @Override
-            public boolean ready() {
-                // The OCR server starts listening after model initialization.
-                var req =
-                        HttpRequest.newBuilder(probe).timeout(Duration.ofSeconds(3)).GET().build();
-                try {
-                    return http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode()
-                            == 204;
-                } catch (java.io.IOException e) {
-                    return false;
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return false;
-                }
-            }
         };
+    }
+
+    private static class ExternalFleet implements Fleet {
+        private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+        private final HttpRequest probe;
+
+        ExternalFleet(URI url) {
+            probe = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(3)).GET().build();
+        }
+
+        @Override
+        public boolean target(int count) {
+            // 외부 서버의 수명은 점검 회차와 독립적이다.
+            return true;
+        }
+
+        @Override
+        public boolean ready() {
+            try {
+                return http.send(probe, HttpResponse.BodyHandlers.discarding()).statusCode() == 204;
+            } catch (java.io.IOException e) {
+                return false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
     }
 
     interface Fleet {

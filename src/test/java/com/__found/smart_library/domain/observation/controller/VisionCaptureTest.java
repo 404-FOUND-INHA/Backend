@@ -1,6 +1,7 @@
 package com.__found.smart_library.domain.observation.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
 import com.__found.smart_library.domain.scan.service.ScanSessionDeleteService;
@@ -102,6 +103,73 @@ class VisionCaptureTest extends VisionReceiveTestSupport {
         assertThat(observationCount(fx.sessionId())).isZero();
         assertThat(status(mockMvc.perform(photo(result, jpeg(80)).header(HEADER, API_KEY)
                 .header("X-Capture-Token", token)).andReturn())).isEqualTo(201);
+    }
+
+    private org.springframework.test.web.servlet.MvcResult catalog(long session, String code, String token)
+            throws Exception {
+        return mockMvc.perform(get("/api/vision/catalog").param("scanSessionId", Long.toString(session))
+                .param("shelfCode", code).header(HEADER, API_KEY).header("X-Capture-Token", token)).andReturn();
+    }
+
+    private Map<String, Object> region(int order, Integer... refs) {
+        int x = (order - 1) * 20;
+        return Map.of("detectedOrder", order, "ocrText", "책등 " + order,
+                "bbox", List.of(x, 0, x + 20, 100), "candidateRefs", List.of(refs));
+    }
+
+    private int submit(Object body, String token) throws Exception {
+        return status(mockMvc.perform(photo(body, jpeg(160)).header(HEADER, API_KEY)
+                .header("X-Capture-Token", token)).andReturn());
+    }
+
+    @Test
+    void catalogRequiresClaimAndScopesCandidatesToCurrentSnapshot() throws Exception {
+        var fx = fixture(1);
+        long id = fx.sessionId();
+        long shelfId = fx.shelfIds().get(0);
+        String code = fx.shelfCodes().get(0);
+        String token = UUID.randomUUID().toString();
+        jdbc.update("""
+                insert into device_capture_job(session_id, shelf_id, shelf_code, phase, upload_token, expires_at)
+                values(?, ?, ?, 'CLAIMED', cast(? as uuid), now() + interval '15 minutes')
+                """, id, shelfId, code, token);
+        var first = bookRaw("001", "A", null, shelfId);
+        bookRaw("002", "B", null, shelfId);
+        bookRaw("003", "C", null, shelfId);
+        bookRaw("004", "D", null, shelfId);
+        book("R", null, shelfId, "DISPOSED");
+        var loaned = book("L", null, shelfId, "NORMAL");
+        jdbc.update("update book set loan_status='ON_LOAN' where book_id=?", loaned);
+        assertThat(status(mockMvc.perform(get("/api/vision/catalog")).andReturn())).isEqualTo(401);
+        assertThat(status(catalog(id, code, "wrong"))).isEqualTo(409);
+        assertThat(status(catalog(id, "wrong", token))).isEqualTo(409);
+        var snapshot = json(catalog(id, code, token)).path("data");
+        assertThat(snapshot.path("books").size()).isEqualTo(4);
+        assertThat(snapshot.toString()).doesNotContain("registrationNo", "bookId");
+        String version = snapshot.path("catalogVersion").asString();
+        var request = body(id, shelf(code, region(3, 2), region(1, 4), region(2, 1),
+                region(4, 3), region(5, 1, 2), region(6)));
+        request.put("catalogVersion", version);
+        assertThat(status(send(request))).isEqualTo(400);
+        var invalid = body(id, shelf(code, region(1, 5)));
+        invalid.put("catalogVersion", version);
+        assertThat(submit(invalid, token)).isEqualTo(400);
+        jdbc.update("update book set title='수정' where book_id=?", first);
+        assertThat(submit(request, token)).isEqualTo(409);
+        assertThat(observationCount(id)).isZero();
+        request.put("catalogVersion", json(catalog(id, code, token)).path("data").path("catalogVersion").asString());
+        assertThat(submit(request, token)).isEqualTo(201);
+        assertThat(submit(request, token)).isEqualTo(200);
+        assertThat(count("select count(*) from book_observation where scan_session_id=? "
+                + "and detected_order=1 and analysis_status='MISPLACED'", id)).isEqualTo(1);
+        assertThat(count("select count(*) from book_observation where scan_session_id=? "
+                + "and analysis_status='REVIEW_REQUIRED'", id)).isEqualTo(2);
+        var saved = json(catalog(id, code, token)).path("data");
+        assertThat(saved.path("savedHash").asString()).hasSize(64);
+        assertThat(saved.path("books").size()).isZero();
+        request.put("shelves", List.of(shelf(code, region(3, 2), region(1, 4), region(2, 1),
+                region(4, 3), region(5, 2, 1), region(6))));
+        assertThat(submit(request, token)).isEqualTo(409);
     }
 
     @Test
