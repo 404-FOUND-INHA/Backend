@@ -88,7 +88,10 @@ public class VisionObservationService {
 
     @Transactional
     public ReceiveResult receive(VisionResultRequest request, String captureToken) {
-        if (request.catalogVersion() != null) throw new BusinessException(ErrorCode.INVALID_INPUT);
+        if (request.catalogVersion() != null || request.shelves().stream()
+                .flatMap(shelf -> shelf.observations().stream()).anyMatch(o -> o.polygon() != null)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
         return receivePhoto(request, captureToken);
     }
 

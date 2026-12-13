@@ -53,6 +53,8 @@ public record VisionResultRequest(
             @Pattern(regexp = "\\.[0-9]{1,29}") String partialCopyMark,
             @Size(min = 4, max = 4) @JsonDeserialize(contentUsing = StrictJsonInteger.AsInteger.class)
             List<@NotNull Integer> bbox,
+            @Size(min = 3, max = 512) @JsonDeserialize(contentUsing = StrictJsonInteger.AsPoint.class)
+            List<@NotNull List<Integer>> polygon,
             @Size(max = 3) @JsonDeserialize(contentUsing = StrictJsonInteger.AsInteger.class)
             List<@NotNull Integer> candidateRefs
     ) {
