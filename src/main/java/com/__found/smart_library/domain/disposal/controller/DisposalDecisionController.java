@@ -37,6 +37,14 @@ public class DisposalDecisionController {
         return ApiResponse.ok(service.list(decision, zone, page, size));
     }
 
+    /** 조치 전이면 decision은 null이다. 저장 직전 변경 확인에도 같은 평가 ID를 사용한다. */
+    public record CurrentDecision(DisposalDecisionResponse decision) {}
+
+    @GetMapping("/evaluations/{evaluationId}/disposal-decision")
+    public ApiResponse<CurrentDecision> current(@PathVariable Long evaluationId) {
+        return ApiResponse.ok(new CurrentDecision(service.current(evaluationId)));
+    }
+
     /** 폐기 검토 후보(종합 평가 ID)에 조치 저장(사서). 다시 저장하면 바뀐다. */
     @PutMapping("/evaluations/{evaluationId}/disposal-decision")
     @PreAuthorize("hasRole('LIBRARIAN')")

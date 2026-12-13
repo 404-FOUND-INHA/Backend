@@ -51,6 +51,10 @@ public class DisposalDecisionService {
     private final EntityManager entityManager;
     private final Clock clock;
 
+    public DisposalDecisionResponse current(Long evaluationId) {
+        return queryRepository.findByEvaluationId(evaluationId).map(DisposalDecisionResponse::from).orElse(null);
+    }
+
     /** 조치 목록. 생략한 조건은 전체, zone 은 회차의 자료실(공백이면 전체). 최근 조치 순이다. */
     public PageResponse<DisposalDecisionResponse> list(DisposalAction decision, String zone, int page, int size) {
         int safePage = Math.max(page, 0);

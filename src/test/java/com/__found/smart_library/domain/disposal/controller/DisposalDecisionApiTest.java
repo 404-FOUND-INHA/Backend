@@ -135,6 +135,54 @@ class DisposalDecisionApiTest {
         mockMvc.perform(get("/api/disposal-decisions")).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    @DisplayName("서가 상태는 같은 자료실의 다른 회차를 제외하고 정상 중복과 검토·오배치 관측 ID를 보존한다")
+    void shelfStatus_isolatedAndCompact() throws Exception {
+        Long other = session(prefix + "-Z");
+        Long eval = candidate(sessionId, "89");
+        Long book = jdbc.queryForObject("select book_id from book_evaluation where evaluation_id=?", Long.class, eval);
+        decide(eval, "HOLD", "대기", librarian()).andExpect(status().isOk());
+        decide(candidate(other, "90"), "DISPOSE", null, librarian()).andExpect(status().isOk());
+        String sql = "insert into book_observation (scan_session_id, detected_shelf_id, detected_order, "
+                + "book_id, analysis_status, received_at) values (?, ?, ?, ?, ?, now()) returning observation_id";
+        jdbc.queryForObject(sql, Long.class, other, shelfId, 1, book, "NORMAL");
+        jdbc.queryForObject(sql, Long.class, sessionId, shelfId, 1, book, "NORMAL");
+        jdbc.queryForObject(sql, Long.class, sessionId, shelfId, 2, book, "NORMAL");
+        Long misplaced = jdbc.queryForObject(sql, Long.class, sessionId, shelfId, 3, book, "MISPLACED");
+        Long review = jdbc.queryForObject(sql, Long.class, sessionId, shelfId, 4, null, "REVIEW_REQUIRED");
+
+        String url = "/api/scan-sessions/{id}/shelf-status";
+        String group = "$.data.shelves['" + shelfId + "']";
+        mockMvc.perform(get(url, sessionId).with(worker())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sessionId").value(sessionId))
+                .andExpect(jsonPath("$.data.decisions.length()").value(1))
+                .andExpect(jsonPath("$.data.decisions[0].bookId").value(book))
+                .andExpect(jsonPath("$.data.decisions[0].decision").value("HOLD"))
+                .andExpect(jsonPath("$.data.decisions[0].memo").doesNotExist())
+                .andExpect(jsonPath(group + ".normalBookIds.length()").value(2))
+                .andExpect(jsonPath(group + ".normalBookIds[0]").value(book))
+                .andExpect(jsonPath(group + ".exceptions[0].observationId").value(misplaced))
+                .andExpect(jsonPath(group + ".exceptions[0].bookId").value(book))
+                .andExpect(jsonPath(group + ".exceptions[1].observationId").value(review))
+                .andExpect(jsonPath(group + ".exceptions[1].analysisStatus").value("REVIEW_REQUIRED"));
+        mockMvc.perform(get(url, Long.MAX_VALUE).with(worker())).andExpect(status().isNotFound());
+        mockMvc.perform(get(url, sessionId)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("평가별 폐기 조치는 미조치와 저장된 메모를 한 번에 확인한다")
+    void lookupByEvaluation() throws Exception {
+        Long id = candidate(sessionId, "90");
+        String url = "/api/evaluations/{id}/disposal-decision";
+        mockMvc.perform(get(url, id).with(worker())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.decision").value(org.hamcrest.Matchers.nullValue()));
+        decide(id, "KEEP", "보존", librarian()).andExpect(status().isOk());
+        mockMvc.perform(get(url, id).with(worker())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.decision.evaluationId").value(id))
+                .andExpect(jsonPath("$.data.decision.memo").value("보존"));
+        mockMvc.perform(get(url, id)).andExpect(status().isUnauthorized());
+    }
+
     private Long session(String zone) {
         return jdbc.queryForObject("insert into scan_session (session_name, target_area, status, created_by, "
                 + "created_at, updated_at) values ('폐기 조치 테스트', ?, 'COMPLETED', ?, now(), now()) "

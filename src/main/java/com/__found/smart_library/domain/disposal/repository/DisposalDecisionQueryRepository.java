@@ -44,6 +44,12 @@ public class DisposalDecisionQueryRepository {
         return query.getSingleResult();
     }
 
+    public Optional<DisposalDecisionRow> findByEvaluationId(Long evaluationId) {
+        return em.createQuery(SELECT + FROM + " and d.evaluationId = :evaluationId", DisposalDecisionRow.class)
+                .setParameter("evaluationId", evaluationId)
+                .getResultStream().findFirst();
+    }
+
     public Optional<DisposalDecisionRow> findById(Long decisionId) {
         return em.createQuery(SELECT + FROM + " and d.id = :id", DisposalDecisionRow.class)
                 .setParameter("id", decisionId)

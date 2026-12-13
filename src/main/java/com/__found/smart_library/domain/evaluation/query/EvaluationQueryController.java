@@ -33,6 +33,12 @@ public class EvaluationQueryController {
         return ApiResponse.ok(evaluationQueryService.list(sessionId, status, minScore, maxScore, page, size));
     }
 
+    /** 배치도 및 서가 상세의 정상·폐기 집계에 필요한 ID와 조치만 회차당 한 번 조회한다. */
+    @GetMapping("/shelf-status")
+    public ApiResponse<ShelfStatusResponse> shelfStatus(@PathVariable Long sessionId) {
+        return ApiResponse.ok(evaluationQueryService.shelfStatus(sessionId));
+    }
+
     /** 회차의 폐기 검토 후보 목록(점수 높은 순, 서가 위치 포함). */
     @GetMapping("/disposal-candidates")
     public ApiResponse<EvaluationListResponse> disposalCandidates(

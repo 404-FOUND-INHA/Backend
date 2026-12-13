@@ -35,6 +35,22 @@ public class EvaluationQueryRepository {
     @PersistenceContext
     private EntityManager em;
 
+    /** 회차 인덱스로 두 목록을 독립 조회한다. 도서 원장이나 다른 회차의 조치 이력은 읽지 않는다. */
+    public ShelfStatusResponse shelfStatus(Long sessionId) {
+        var decisions = em.createQuery("""
+                select d.bookId, d.decision from DisposalDecision d
+                where d.scanSessionId = :sessionId order by d.bookId
+                """, ShelfStatusResponse.Decision.class)
+                .setParameter("sessionId", sessionId).getResultList();
+        var rows = em.createQuery("""
+                select o.detectedShelfId, o.id, o.bookId, o.analysisStatus from BookObservation o
+                where o.scanSessionId = :sessionId and o.detectedShelfId is not null
+                order by o.detectedShelfId, o.id
+                """, ShelfStatusResponse.Row.class)
+                .setParameter("sessionId", sessionId).getResultList();
+        return ShelfStatusResponse.of(sessionId, decisions, rows);
+    }
+
     public List<EvaluationItemRow> findItems(Long sessionId, CandidateStatus status, BigDecimal minScore,
                                              BigDecimal maxScore, int offset, int limit) {
         String jpql = SELECT + FROM + filters(status, minScore, maxScore) + ORDER;
