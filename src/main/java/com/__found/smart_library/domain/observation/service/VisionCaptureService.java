@@ -1,6 +1,8 @@
 package com.__found.smart_library.domain.observation.service;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.__found.smart_library.domain.observation.dto.ShelfCaptureResponse;
+import com.__found.smart_library.domain.observation.dto.ShelfCaptureResponse.Spine;
 import com.__found.smart_library.domain.observation.dto.VisionResultRequest;
 import com.__found.smart_library.domain.observation.entity.ObservationAnalysisStatus;
 import com.__found.smart_library.domain.observation.entity.ObservationStatusReason;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,6 +50,28 @@ public class VisionCaptureService {
         this.db = db;
         this.json = json;
         this.root = root;
+    }
+
+    /** 촬영 당시의 OCR·분석 값과 파일 경로는 제외하고, 선택에 필요한 위치만 반환한다. */
+    @Transactional(readOnly = true)
+    public Optional<ShelfCaptureResponse> capture(long sessionId, long shelfId) {
+        return db.query("""
+                select image_width, image_height, spines::text from vision_capture
+                where scan_session_id = ? and shelf_id = ?
+                """, (rs, row) -> new ShelfCaptureResponse(rs.getInt(1), rs.getInt(2),
+                List.of(json.readValue(rs.getString(3), Spine[].class))), sessionId, shelfId)
+                .stream().findFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Path> original(long sessionId, long shelfId) {
+        boolean exists = Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from vision_capture where scan_session_id = ? and shelf_id = ?)
+                """, Boolean.class, sessionId, shelfId));
+        if (!exists) return Optional.empty();
+        Path path = root.resolve(Long.toString(sessionId)).resolve("original.jpg");
+        return Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                ? Optional.of(path) : Optional.empty();
     }
 
     private record Geometry(Box box, Shape outline, VisionResultRequest.Observation entry) {}

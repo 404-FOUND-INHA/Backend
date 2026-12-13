@@ -2,10 +2,16 @@ package com.__found.smart_library.domain.observation.controller;
 
 import com.__found.smart_library.domain.observation.dto.ObservationDetailResponse;
 import com.__found.smart_library.domain.observation.dto.ScanAnalysisResponse;
+import com.__found.smart_library.domain.observation.dto.ShelfCaptureResponse;
 import com.__found.smart_library.domain.observation.dto.ShelfObservationsResponse;
 import com.__found.smart_library.domain.observation.service.ObservationQueryService;
+import com.__found.smart_library.domain.observation.service.VisionCaptureService;
 import com.__found.smart_library.global.response.ApiResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ObservationQueryController {
 
     private final ObservationQueryService observationQueryService;
+    private final VisionCaptureService visionCaptureService;
 
     /** 회차 분석 요약과 서가별 수신·분석 현황. */
     @GetMapping("/{sessionId}/analysis")
@@ -33,6 +40,24 @@ public class ObservationQueryController {
     public ApiResponse<ShelfObservationsResponse> getShelfObservations(
             @PathVariable Long sessionId, @PathVariable Long shelfId) {
         return ApiResponse.ok(observationQueryService.getShelfObservations(sessionId, shelfId));
+    }
+
+    /** 사진을 수신하지 않은 회차·서가는 204. */
+    @GetMapping("/{sessionId}/shelves/{shelfId}/capture")
+    public ResponseEntity<ApiResponse<ShelfCaptureResponse>> getCapture(
+            @PathVariable long sessionId, @PathVariable long shelfId) {
+        return visionCaptureService.capture(sessionId, shelfId)
+                .map(capture -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(capture)))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @GetMapping("/{sessionId}/shelves/{shelfId}/capture/image")
+    public ResponseEntity<FileSystemResource> getCaptureImage(
+            @PathVariable long sessionId, @PathVariable long shelfId) {
+        return visionCaptureService.original(sessionId, shelfId)
+                .map(path -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                        .contentType(MediaType.IMAGE_JPEG).body(new FileSystemResource(path)))
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     /** 관측 도서 상세(원문·파싱 결과·매칭 도서·후보·중복 관측). */
