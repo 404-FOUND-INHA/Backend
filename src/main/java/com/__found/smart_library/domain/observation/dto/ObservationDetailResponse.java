@@ -27,6 +27,7 @@ public record ObservationDetailResponse(
         String detectedShelfCode,
         Integer detectedOrder,
         BigDecimal xPositionCm,
+        String ocrText,
         String detectedLabelRaw,
         String detectedTitle,
         String detectedClassificationNo,
@@ -64,7 +65,7 @@ public record ObservationDetailResponse(
     public static ObservationDetailResponse of(ObservationRow r, List<CandidateRow> candidates,
                                                List<DuplicateRow> duplicates) {
         return new ObservationDetailResponse(r.observationId(), r.detectedShelfId(), r.detectedShelfCode(),
-                r.detectedOrder(), r.xPositionCm(), r.detectedLabelRaw(), r.detectedTitle(),
+                r.detectedOrder(), r.xPositionCm(), r.ocrText(), r.detectedLabelRaw(), r.detectedTitle(),
                 r.detectedClassificationNo(), r.detectedBookSymbol(), r.detectedCopyNumber(), r.detectedAt(),
                 r.receivedAt(), r.analysisStatus(), r.statusReason(), r.matchConfidence(), r.bookId(),
                 MatchedBook.from(r),

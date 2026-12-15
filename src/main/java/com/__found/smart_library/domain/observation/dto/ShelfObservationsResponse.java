@@ -45,6 +45,7 @@ public record ShelfObservationsResponse(ShelfInfo shelf, List<ObservationItem> o
             Long observationId,
             Integer detectedOrder,
             BigDecimal xPositionCm,
+            String ocrText,
             String detectedLabelRaw,
             String detectedTitle,
             String detectedClassificationNo,
@@ -58,7 +59,7 @@ public record ShelfObservationsResponse(ShelfInfo shelf, List<ObservationItem> o
             long candidateCount
     ) {
         public static ObservationItem from(ObservationRow r) {
-            return new ObservationItem(r.observationId(), r.detectedOrder(), r.xPositionCm(), r.detectedLabelRaw(),
+            return new ObservationItem(r.observationId(), r.detectedOrder(), r.xPositionCm(), r.ocrText(), r.detectedLabelRaw(),
                     r.detectedTitle(), r.detectedClassificationNo(), r.detectedBookSymbol(), r.detectedCopyNumber(),
                     r.analysisStatus(), r.statusReason(), r.matchConfidence(), r.bookId(), MatchedBook.from(r),
                     r.candidateCount() == null ? 0 : r.candidateCount());

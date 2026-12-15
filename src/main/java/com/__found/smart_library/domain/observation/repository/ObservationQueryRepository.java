@@ -45,7 +45,7 @@ public interface ObservationQueryRepository extends Repository<BookObservation, 
     @Query("""
             select new com.__found.smart_library.domain.observation.repository.ObservationRow(
                 o.id, o.detectedShelfId, ds.shelfCode, o.detectedOrder, o.xPositionCm,
-                o.detectedLabelRaw, o.detectedTitle,
+                o.ocrText, o.detectedLabelRaw, o.detectedTitle,
                 o.detectedClassificationNo, o.detectedBookSymbol, o.detectedCopyNumber,
                 o.detectedAt, o.receivedAt, o.analysisStatus, o.statusReason, o.matchConfidence,
                 o.bookId, b.registrationNo, b.title, b.callNumberRaw, b.copyNumber, b.lifecycleStatus,
@@ -64,7 +64,7 @@ public interface ObservationQueryRepository extends Repository<BookObservation, 
     @Query("""
             select new com.__found.smart_library.domain.observation.repository.ObservationRow(
                 o.id, o.detectedShelfId, ds.shelfCode, o.detectedOrder, o.xPositionCm,
-                o.detectedLabelRaw, o.detectedTitle,
+                o.ocrText, o.detectedLabelRaw, o.detectedTitle,
                 o.detectedClassificationNo, o.detectedBookSymbol, o.detectedCopyNumber,
                 o.detectedAt, o.receivedAt, o.analysisStatus, o.statusReason, o.matchConfidence,
                 o.bookId, b.registrationNo, b.title, b.callNumberRaw, b.copyNumber, b.lifecycleStatus,

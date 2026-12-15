@@ -16,6 +16,7 @@ public record ObservationRow(
         String detectedShelfCode,
         Integer detectedOrder,
         BigDecimal xPositionCm,
+        String ocrText,
         String detectedLabelRaw,
         String detectedTitle,
         String detectedClassificationNo,
