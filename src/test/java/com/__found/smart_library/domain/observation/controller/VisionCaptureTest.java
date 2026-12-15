@@ -251,6 +251,14 @@ class VisionCaptureTest extends ObservationQueryTestSupport {
                 + "and detected_order=1 and analysis_status='MISPLACED'", id)).isEqualTo(1);
         assertThat(count("select count(*) from book_observation where scan_session_id=? "
                 + "and analysis_status='REVIEW_REQUIRED'", id)).isEqualTo(2);
+        var rows = data(fetch(shelfUrl(id, shelfId))).path("observations");
+        assertThat(rows.get(0).path("ocrText").asString()).isEqualTo("책등 1");
+        var unresolved = rows.get(4);
+        assertThat(unresolved.path("statusReason").asString()).isEqualTo("AMBIGUOUS_MATCH");
+        assertThat(unresolved.path("ocrText").asString()).isEqualTo("책등 5");
+        var detail = data(fetch(observationUrl(id, unresolved.path("observationId").asLong())));
+        assertThat(detail.path("ocrText").asString()).isEqualTo("책등 5");
+        assertThat(detail.path("candidates").size()).isEqualTo(2);
         var saved = json(catalog(id, code, token)).path("data");
         assertThat(saved.path("savedHash").asString()).hasSize(64);
         assertThat(saved.path("books").size()).isZero();

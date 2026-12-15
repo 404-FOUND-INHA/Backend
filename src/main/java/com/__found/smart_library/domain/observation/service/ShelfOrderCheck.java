@@ -4,8 +4,6 @@ import com.__found.smart_library.domain.book.repository.BookMatchInfo;
 import com.__found.smart_library.domain.observation.entity.ObservationAnalysisStatus;
 import com.__found.smart_library.domain.observation.entity.ObservationStatusReason;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,47 +26,38 @@ final class ShelfOrderCheck {
         for (List<Entry> shelf : byShelf.values()) classify(shelf, results);
     }
 
+    /** 같은 길이에서는 끝 청구기호가 작은 경로를 유지하고, 실제로 연결된 한 경로만 역추적한다. */
     private static void classify(List<Entry> shelf, ObservationAnalysis[] results) {
-        int[] left = lengths(shelf, false);
-        int longest = Arrays.stream(left).max().orElseThrow();
-        if (longest == shelf.size()) return;
-        int[] right = lengths(shelf, true);
-        int[] choices = new int[longest + 1];
-        for (int i = 0; i < shelf.size(); i++) {
-            if (left[i] + right[i] - 1 == longest) choices[left[i]]++;
-        }
-        // 모든 최장 수열은 각 단계에서 한 권씩 보존한다. 가능한 후보가 여럿이면 어느 한 권도 단정하지 않는다.
-        for (int i = 0; i < shelf.size(); i++) {
-            int index = shelf.get(i).inputIndex();
-            if (left[i] + right[i] - 1 < longest) {
-                results[index] = results[index].withJudgement(ObservationAnalysisStatus.MISPLACED,
-                        ObservationStatusReason.SHELF_ORDER_ERROR);
-            } else if (choices[left[i]] > 1) {
-                results[index] = results[index].withJudgement(ObservationAnalysisStatus.REVIEW_REQUIRED,
-                        ObservationStatusReason.SHELF_ORDER_AMBIGUOUS);
-            }
-        }
-    }
-
-    /** 각 위치에서 끝나는(역방향이면 시작하는) 최장 비감소 수열의 길이. 같은 키는 함께 보존한다. */
-    private static int[] lengths(List<Entry> shelf, boolean reverse) {
         int size = shelf.size();
-        int[] lengths = new int[size];
-        List<ShelfOrderKey> tails = new ArrayList<>();
-        Comparator<ShelfOrderKey> order = reverse ? ShelfOrderKey.ORDER.reversed() : ShelfOrderKey.ORDER;
-        for (int step = 0; step < size; step++) {
-            int i = reverse ? size - 1 - step : step;
-            ShelfOrderKey key = shelf.get(i).key();
-            int lo = 0, hi = tails.size();
+        int[] tails = new int[size];
+        int[] previous = new int[size];
+        int length = 0;
+        for (int i = 0; i < size; i++) {
+            int lo = 0, hi = length;
+            // 같은 청구기호는 서로 앞뒤가 바뀌어도 정상이다.
             while (lo < hi) {
                 int mid = (lo + hi) >>> 1;
-                if (order.compare(tails.get(mid), key) <= 0) lo = mid + 1;
-                else hi = mid;
+                if (ShelfOrderKey.ORDER.compare(shelf.get(tails[mid]).key(), shelf.get(i).key()) <= 0) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
             }
-            if (lo == tails.size()) tails.add(key);
-            else tails.set(lo, key);
-            lengths[i] = lo + 1;
+            previous[i] = lo == 0 ? -1 : tails[lo - 1];
+            tails[lo] = i;
+            if (lo == length) length++;
         }
-        return lengths;
+        if (length == size) return;
+        // 이동 방법이 여럿이어도 도서 식별은 확정됐다. 한 가지 최소 이동안에 필요한 책만 표시한다.
+        int keep = tails[length - 1];
+        for (int i = size - 1; i >= 0; i--) {
+            if (i == keep) {
+                keep = previous[i];
+            } else {
+                int index = shelf.get(i).inputIndex();
+                results[index] = results[index].withJudgement(ObservationAnalysisStatus.MISPLACED,
+                        ObservationStatusReason.SHELF_ORDER_ERROR);
+            }
+        }
     }
 }
